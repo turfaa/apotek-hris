@@ -23,6 +23,8 @@ func (h *Handler) registerSalaryRoutes(r chi.Router) {
 	r.Get(`/{month:20\d{2}-\d{2}}/{employeeID:^\d+}`, h.GetSalary)
 
 	r.Get(`/snapshots/slips.zip`, h.GetSnapshotSlipsZip)
+	r.Get(`/snapshots/bifast/preview`, h.GetBIFASTPreview)
+	r.Post(`/snapshots/bifast.txt`, h.PostBIFASTFile)
 	r.Get(`/snapshots/{id:^\d+}/pdf`, h.GetSnapshotSlipPDF)
 	r.Get(`/snapshots/{id:^\d+}/journal`, h.GetSnapshotJournal)
 	r.Post(`/snapshots/{id:^\d+}/journal`, h.PostSnapshotJournal)
@@ -30,4 +32,13 @@ func (h *Handler) registerSalaryRoutes(r chi.Router) {
 	r.Get(`/snapshots`, h.GetSnapshots)
 	r.Post(`/snapshots`, h.CreateSnapshot)
 	r.Delete(`/snapshots/{id:^\d+}`, h.DeleteSnapshot)
+
+	// Bank accounts are personal data: they live under /salary, which only
+	// ADMIN can reach, never under /employees, which STAFF can read.
+	r.Get(`/bank-accounts`, h.GetBankAccounts)
+	r.Get(`/bank-accounts/{employeeID:^\d+}`, h.GetBankAccount)
+	r.Put(`/bank-accounts/{employeeID:^\d+}`, h.PutBankAccount)
+	r.Delete(`/bank-accounts/{employeeID:^\d+}`, h.DeleteBankAccount)
+
+	r.Get(`/bifast/participants`, h.GetBIFASTParticipants)
 }

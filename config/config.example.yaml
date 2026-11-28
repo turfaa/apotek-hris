@@ -28,3 +28,13 @@ journal:
     bank: "111004"                # Bank OCBC
     salary_expense: "610002"      # Gaji Karyawan
     employee_receivable: "171001" # Piutang Pegawai
+
+# OCBC Business settings of the BI-FAST salary transfer file (Gaji → Snapshot
+# Gaji → Unduh File Transfer OCBC). Optional: until org_id, debit_account_no
+# and sender_name are set, the file answers 503. Once set, they must be valid.
+bank_transfer:
+  org_id: ORGID                       # OCBC Business organisation ID
+  debit_account_no: "000000000000"    # the OCBC account salaries are paid from
+  sender_name: Penggajian Apotek Contoh # at most 35 characters
+  purpose_code: "03"                  # 01 Investment, 02 Transfer of Wealth, 03 Purchase, 99 Others
+  notify_sender_email: payroll@example.com # optional: OCBC emails each transfer's outcome

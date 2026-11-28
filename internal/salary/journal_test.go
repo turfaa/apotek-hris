@@ -17,6 +17,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/shopspring/decimal"
 	"github.com/turfaa/apotek-hris/internal/hris"
+	"github.com/turfaa/apotek-hris/internal/salary/bifast"
 	"github.com/turfaa/apotek-hris/internal/salary/payslip"
 	"github.com/turfaa/apotek-hris/pkg/database"
 	"github.com/turfaa/apotek-hris/pkg/timex"
@@ -231,7 +232,7 @@ func newJournalTestEnv(t *testing.T) *journalTestEnv {
 	proxy := newFakeProxy()
 
 	env := &journalTestEnv{
-		service: NewService(db, hris.NewService(db), nil, payslip.Letterhead{}, JournalConfig{Accounts: testAccounts}, proxy),
+		service: NewService(db, hris.NewService(db), nil, payslip.Letterhead{}, JournalConfig{Accounts: testAccounts}, proxy, bifast.Config{}),
 		proxy:   proxy,
 		db:      db,
 		poster:  JournalPoster{Email: "admin@example.com", Name: "Admin Satu"},

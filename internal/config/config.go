@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/turfaa/apotek-hris/internal/salary"
+	"github.com/turfaa/apotek-hris/internal/salary/bifast"
 	"github.com/turfaa/apotek-hris/internal/salary/payslip"
 	"github.com/turfaa/apotek-hris/pkg/database"
 	"github.com/turfaa/apotek-hris/pkg/server"
@@ -27,6 +28,11 @@ type Config struct {
 
 	// Journal configures posting salary snapshots to the Vmedis journal.
 	Journal salary.JournalConfig `mapstructure:"journal"`
+
+	// BankTransfer configures the OCBC BI-FAST salary transfer file. It is
+	// optional: HRIS starts without it, and the file is refused until it is
+	// set. Once set, it must be valid.
+	BankTransfer bifast.Config `mapstructure:"bank_transfer"`
 }
 
 // defaults are the values of the keys config files don't set.
@@ -35,6 +41,7 @@ var defaults = map[string]any{
 	"journal.accounts.bank":                "111004", // Bank OCBC
 	"journal.accounts.salary_expense":      "610002", // Gaji Karyawan
 	"journal.accounts.employee_receivable": "171001", // Piutang Pegawai
+	"bank_transfer.purpose_code":           "03",     // BI-FAST purpose: Purchase
 }
 
 func Load(configPaths ...string) (Config, error) {
@@ -58,6 +65,12 @@ func Load(configPaths ...string) (Config, error) {
 
 	if err := validatorx.Validate(cfg); err != nil {
 		return Config{}, fmt.Errorf("error validating config: %w", err)
+	}
+
+	if cfg.BankTransfer.Configured() {
+		if err := cfg.BankTransfer.Validate(); err != nil {
+			return Config{}, fmt.Errorf("error validating config: %w", err)
+		}
 	}
 
 	return cfg, nil

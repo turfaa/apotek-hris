@@ -1546,6 +1546,266 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/salary/snapshots/bifast/preview:
+    get:
+      tags:
+        - Salary
+      summary: Preview a month's OCBC BI-FAST transfer file
+      description: |
+        Lists every employee with a snapshot in the month (only `employeeID`
+        when it is set), with the amount the file would pay them (the
+        snapshot's `salary.total`, net after utang) and their bank account.
+        Employees with more than one snapshot are listed in `duplicates`
+        instead of `rows`; no file can be made while there are any.
+        Rows are ordered by employee name.
+      parameters:
+        - name: month
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}$'
+          example: '2026-10'
+        - name: employeeID
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: The preview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BIFASTPreview'
+        '400':
+          description: Missing or invalid month or employee ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No snapshots match
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The OCBC transfer settings (`bank_transfer`) are not set
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/salary/snapshots/bifast.txt:
+    post:
+      tags:
+        - Salary
+      summary: Download an OCBC BI-FAST transfer file
+      description: |
+        Makes an OCBC Business Non Bulk File Upload file (BI-FAST, FAST01)
+        paying each employee their snapshot's `salary.total` for the month,
+        dated today (Asia/Jakarta). Every line is 7709 ASCII characters,
+        CRLF-terminated. The CustomerRef is `GJ<YYYYMM>-<employeeID>` with
+        OCBC's DoubleCheck_CustRefNo on, so OCBC refuses the same salary
+        twice. The selection is checked again here, whatever the preview
+        said. Each download is logged with `X-Email`, the month, the count
+        and the total (no account details).
+      parameters:
+        - name: X-Email
+          in: header
+          required: false
+          schema:
+            type: string
+          description: The dashboard user downloading the file, for the log.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenderBIFASTRequest'
+      responses:
+        '200':
+          description: The transfer file
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+              example: "attachment; filename=\"OCBC_BIFAST_GAJI_2026-10_20261128.txt\"; filename*=UTF-8''OCBC_BIFAST_GAJI_2026-10_20261128.txt"
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            text/plain:
+              schema:
+                type: string
+        '400':
+          description: Invalid body, missing month or empty `employeeIDs`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The month has no snapshots
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: An employee asked for has more than one snapshot in the month
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Some employees asked for cannot be paid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BIFASTSelectionError'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The OCBC transfer settings (`bank_transfer`) are not set
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/salary/bank-accounts:
+    get:
+      tags:
+        - Salary
+      summary: List employees' bank accounts
+      description: |
+        The accounts salaries are transferred to. They are personal data:
+        served only under `/salary` (ADMIN), never under `/employees`.
+      responses:
+        '200':
+          description: Every bank account, ordered by employee ID
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BankAccount'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/salary/bank-accounts/{employeeID}:
+    parameters:
+      - name: employeeID
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    get:
+      tags:
+        - Salary
+      summary: Get an employee's bank account
+      responses:
+        '200':
+          description: The bank account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankAccount'
+        '404':
+          description: The employee has no bank account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      tags:
+        - Salary
+      summary: Set an employee's bank account
+      description: |
+        Creates or replaces the bank account. The BIC must be on OCBC's
+        BI-FAST participant list. The account number is 1 to 19 digits; the
+        account name 1 to 100 letters, digits, spaces and `. , / - '`
+        (spaces are collapsed).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PutBankAccountRequest'
+      responses:
+        '200':
+          description: The saved bank account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankAccount'
+        '400':
+          description: Invalid bank account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The employee does not exist
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags:
+        - Salary
+      summary: Remove an employee's bank account
+      responses:
+        '200':
+          description: Removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+        '404':
+          description: The employee has no bank account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/salary/bifast/participants:
+    get:
+      tags:
+        - Salary
+      summary: List OCBC's BI-FAST participant banks
+      description: |
+        The banks a salary can be transferred to, with each bank's name
+        exactly as OCBC spells it (OCBC refuses any other spelling). Ordered
+        by name.
+      responses:
+        '200':
+          description: The participants
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BIFASTParticipant'
 
 components:
   schemas:
@@ -2307,3 +2567,150 @@ components:
       required:
         - employeeID
         - month
+
+    BIFASTPreview:
+      type: object
+      required: [month, valueDate, debitAccountNo, duplicates, rows]
+      properties:
+        month:
+          type: string
+          example: '2026-10'
+        valueDate:
+          type: string
+          format: date
+          description: Today in Asia/Jakarta, the date the transfers are made.
+        debitAccountNo:
+          type: string
+          description: The OCBC account the salaries are paid from.
+        duplicates:
+          type: array
+          items:
+            type: object
+            required: [employeeID, employeeName, count]
+            properties:
+              employeeID:
+                type: integer
+                format: int64
+              employeeName:
+                type: string
+              count:
+                type: integer
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/BIFASTRow'
+
+    BIFASTRow:
+      type: object
+      required: [employeeID, snapshotID, employeeName, amount, bankBIC, bankName, accountNumber, accountName, eligible, reason]
+      properties:
+        employeeID:
+          type: integer
+          format: int64
+        snapshotID:
+          type: integer
+          format: int64
+        employeeName:
+          type: string
+        amount:
+          type: string
+          description: The snapshot's `salary.total`, whole rupiah.
+          example: '2500000'
+        bankBIC:
+          type: string
+          description: Empty when the employee has no bank account.
+        bankName:
+          type: string
+          description: The participant name; empty when there is no account or the BIC is no longer a participant.
+        accountNumber:
+          type: string
+        accountName:
+          type: string
+        eligible:
+          type: boolean
+        reason:
+          type: [string, 'null']
+          enum: [missing_bank_account, non_positive_total, bank_not_participant, null]
+
+    RenderBIFASTRequest:
+      type: object
+      required: [month, employeeIDs]
+      properties:
+        month:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          example: '2026-10'
+        employeeIDs:
+          type: array
+          minItems: 1
+          items:
+            type: integer
+            format: int64
+
+    BIFASTSelectionError:
+      type: object
+      required: [message, employees]
+      properties:
+        message:
+          type: string
+        employees:
+          type: array
+          items:
+            type: object
+            required: [employeeID, reason]
+            properties:
+              employeeID:
+                type: integer
+                format: int64
+              reason:
+                type: string
+                enum: [no_snapshot, missing_bank_account, non_positive_total, bank_not_participant]
+
+    BankAccount:
+      type: object
+      required: [employeeID, bankBIC, bankName, accountNumber, accountName, createdAt, updatedAt]
+      properties:
+        employeeID:
+          type: integer
+          format: int64
+        bankBIC:
+          type: string
+          example: CENAIDJA
+        bankName:
+          type: string
+          description: The participant name; empty when the BIC is no longer a participant.
+        accountNumber:
+          type: string
+        accountName:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    PutBankAccountRequest:
+      type: object
+      required: [bankBIC, accountNumber, accountName]
+      properties:
+        bankBIC:
+          type: string
+          example: CENAIDJA
+        accountNumber:
+          type: string
+          pattern: '^[0-9]{1,19}$'
+        accountName:
+          type: string
+          maxLength: 100
+
+    BIFASTParticipant:
+      type: object
+      required: [bic, name]
+      properties:
+        bic:
+          type: string
+          example: BSMDIDJA
+        name:
+          type: string
+          example: BANK SYARIAH INDONESIA

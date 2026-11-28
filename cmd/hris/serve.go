@@ -34,7 +34,7 @@ var serveCmd = &cobra.Command{
 		}
 		defer db.Close()
 
-		srv := server.New(cfg.Server, cfg.Pharmacy, cfg.Journal, vmedisproxy.New(cfg.VmedisProxy), db)
+		srv := server.New(cfg.Server, cfg.Pharmacy, cfg.Journal, vmedisproxy.New(cfg.VmedisProxy), cfg.BankTransfer, db)
 
 		// Handle graceful shutdown
 		done := make(chan os.Signal, 1)

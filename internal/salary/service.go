@@ -10,6 +10,7 @@ import (
 	"github.com/shopspring/decimal"
 	"github.com/turfaa/apotek-hris/internal/attendance"
 	"github.com/turfaa/apotek-hris/internal/hris"
+	"github.com/turfaa/apotek-hris/internal/salary/bifast"
 	"github.com/turfaa/apotek-hris/internal/salary/payslip"
 	"github.com/turfaa/apotek-hris/pkg/timex"
 	"github.com/turfaa/apotek-hris/pkg/validatorx"
@@ -33,6 +34,10 @@ type Service struct {
 	// is refused while either is not configured.
 	journal      JournalConfig
 	journalProxy JournalProxy
+
+	// bankTransfer configures the OCBC BI-FAST transfer file. Files are
+	// refused while it is not configured.
+	bankTransfer bifast.Config
 }
 
 func NewService(
@@ -42,6 +47,7 @@ func NewService(
 	letterhead payslip.Letterhead,
 	journal JournalConfig,
 	journalProxy JournalProxy,
+	bankTransfer bifast.Config,
 ) *Service {
 	return &Service{
 		db:                NewDB(db),
@@ -50,6 +56,7 @@ func NewService(
 		letterhead:        letterhead,
 		journal:           journal,
 		journalProxy:      journalProxy,
+		bankTransfer:      bankTransfer,
 	}
 }
 
