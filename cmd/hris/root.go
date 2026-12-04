@@ -33,8 +33,9 @@ func init() {
 
 func Execute() error {
 	command := commandName(os.Args[1:])
+	longRunning := command == "serve"
 
-	shutdown, err := telemetry.Setup(context.Background(), command)
+	shutdown, err := telemetry.Setup(context.Background(), command, longRunning)
 	if err != nil {
 		slog.Error("Setting up telemetry, continuing without it", "error", err)
 		shutdown = func(context.Context) error { return nil }
@@ -44,7 +45,7 @@ func Execute() error {
 	// server's requests are traces of their own.
 	ctx := context.Background()
 	var span trace.Span
-	if command != "serve" {
+	if !longRunning {
 		ctx, span = telemetry.Tracer().Start(ctx, command)
 		telemetry.SetRunSpan(span)
 	}

@@ -21,7 +21,6 @@ import (
 	"log/slog"
 	"os"
 	"strings"
-	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/runtime"
 	"go.opentelemetry.io/otel"
@@ -30,6 +29,7 @@ import (
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	"go.opentelemetry.io/otel/propagation"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.37.0"
@@ -48,9 +48,11 @@ func Tracer() trace.Tracer { return otel.Tracer(ScopeName) }
 // Setup configures logging and, when an OTLP endpoint is configured, the
 // global tracer and meter providers. command names what this process runs,
 // e.g. "serve" or "attendance increase-quota", and is recorded as the apotek.command
-// resource attribute. The returned shutdown flushes pending telemetry; call it
+// resource attribute. longRunning says whether the process serves until
+// stopped (a server, a consumer) or runs once (a cron job): see
+// temporalityFor. The returned shutdown flushes pending telemetry; call it
 // before the process exits, which matters most for short-lived cron jobs.
-func Setup(ctx context.Context, command string) (shutdown func(context.Context) error, err error) {
+func Setup(ctx context.Context, command string, longRunning bool) (shutdown func(context.Context) error, err error) {
 	setupLogging()
 
 	// W3C trace context is always propagated, even when nothing is exported,
@@ -91,7 +93,9 @@ func Setup(ctx context.Context, command string) (shutdown func(context.Context) 
 		sdktrace.WithBatcher(traceExporter),
 	)
 
-	metricExporter, err := otlpmetrichttp.New(ctx)
+	metricExporter, err := otlpmetrichttp.New(ctx,
+		otlpmetrichttp.WithTemporalitySelector(temporalityFor(longRunning)),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("create metric exporter: %w", err)
 	}
@@ -103,8 +107,11 @@ func Setup(ctx context.Context, command string) (shutdown func(context.Context) 
 	otel.SetTracerProvider(tracerProvider)
 	otel.SetMeterProvider(meterProvider)
 
-	if err := runtime.Start(runtime.WithMinimumReadMemStatsInterval(15 * time.Second)); err != nil {
-		slog.Warn("Starting Go runtime metrics", "error", err)
+	// A run of a few seconds has no runtime behavior worth a series.
+	if longRunning {
+		if err := runtime.Start(); err != nil {
+			slog.Warn("Starting Go runtime metrics", "error", err)
+		}
 	}
 
 	return func(ctx context.Context) error {
@@ -166,4 +173,28 @@ func (h traceHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 
 func (h traceHandler) WithGroup(name string) slog.Handler {
 	return traceHandler{h.Handler.WithGroup(name)}
+}
+
+// temporalityFor chooses how sums and histograms are exported.
+//
+// A long-running process exports cumulative totals, which Prometheus expects.
+// A one-shot run exports only what it counted itself (delta), usually once,
+// on exit: the collector adds the runs of each cron job into one cumulative
+// series (deltatocumulative), so they read as one counter in Prometheus
+// rather than one series of a single sample per run, which rate() cannot
+// read, and which would grow Prometheus' memory with every run.
+// Up-down counters stay cumulative: they are current values.
+func temporalityFor(longRunning bool) sdkmetric.TemporalitySelector {
+	if longRunning {
+		return sdkmetric.DefaultTemporalitySelector
+	}
+
+	return func(kind sdkmetric.InstrumentKind) metricdata.Temporality {
+		switch kind {
+		case sdkmetric.InstrumentKindUpDownCounter, sdkmetric.InstrumentKindObservableUpDownCounter, sdkmetric.InstrumentKindGauge, sdkmetric.InstrumentKindObservableGauge:
+			return metricdata.CumulativeTemporality
+		default:
+			return metricdata.DeltaTemporality
+		}
+	}
 }

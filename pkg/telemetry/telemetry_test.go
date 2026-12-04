@@ -13,6 +13,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
@@ -127,5 +129,25 @@ func TestRecoverer_Answers500(t *testing.T) {
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("status = %d, want 500", rec.Code)
+	}
+}
+
+func TestTemporalityFor(t *testing.T) {
+	for _, tc := range []struct {
+		longRunning bool
+		kind        sdkmetric.InstrumentKind
+		want        metricdata.Temporality
+	}{
+		{true, sdkmetric.InstrumentKindCounter, metricdata.CumulativeTemporality},
+		{true, sdkmetric.InstrumentKindHistogram, metricdata.CumulativeTemporality},
+		{false, sdkmetric.InstrumentKindCounter, metricdata.DeltaTemporality},
+		{false, sdkmetric.InstrumentKindHistogram, metricdata.DeltaTemporality},
+		{false, sdkmetric.InstrumentKindObservableCounter, metricdata.DeltaTemporality},
+		{false, sdkmetric.InstrumentKindUpDownCounter, metricdata.CumulativeTemporality},
+		{false, sdkmetric.InstrumentKindObservableGauge, metricdata.CumulativeTemporality},
+	} {
+		if got := temporalityFor(tc.longRunning)(tc.kind); got != tc.want {
+			t.Errorf("temporalityFor(%v)(%v) = %v, want %v", tc.longRunning, tc.kind, got, tc.want)
+		}
 	}
 }
