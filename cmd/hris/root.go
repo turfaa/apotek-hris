@@ -40,12 +40,13 @@ func Execute() error {
 		shutdown = func(context.Context) error { return nil }
 	}
 
-	// Every CLI run but the server is one trace. The server's requests are
-	// traces of their own.
+	// Every CLI run but the server is one trace, its logs included. The
+	// server's requests are traces of their own.
 	ctx := context.Background()
 	var span trace.Span
 	if command != "serve" {
 		ctx, span = telemetry.Tracer().Start(ctx, command)
+		telemetry.SetRunSpan(span)
 	}
 
 	err = rootCmd.ExecuteContext(ctx)

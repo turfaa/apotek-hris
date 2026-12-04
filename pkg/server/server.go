@@ -79,7 +79,7 @@ func (s *Server) setupMiddleware(r *chi.Mux) {
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
 	r.Use(telemetry.Middleware)
-	r.Use(middleware.Recoverer)
+	r.Use(telemetry.Recoverer)
 	r.Use(middleware.Compress(5))
 	r.Use(middleware.Timeout(60 * time.Second))
 }

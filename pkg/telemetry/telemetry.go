@@ -145,11 +145,12 @@ func setupLogging() {
 	log.SetFlags(0)
 }
 
-// traceHandler adds the trace and span IDs of the record's context.
+// traceHandler adds the trace and span IDs of the record's context or, when
+// it has no span, of the CLI run (see SetRunSpan).
 type traceHandler struct{ slog.Handler }
 
 func (h traceHandler) Handle(ctx context.Context, r slog.Record) error {
-	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
+	if sc := spanContextOf(ctx); sc.IsValid() {
 		r.AddAttrs(
 			slog.String("trace_id", sc.TraceID().String()),
 			slog.String("span_id", sc.SpanID().String()),

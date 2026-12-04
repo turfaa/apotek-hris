@@ -1,14 +1,17 @@
 package telemetry
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/codes"
 	semconv "go.opentelemetry.io/otel/semconv/v1.37.0"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -37,6 +40,38 @@ func HTTPTransport(base http.RoundTripper, opts ...otelhttp.Option) http.RoundTr
 	}
 
 	return otelhttp.NewTransport(base, opts...)
+}
+
+// Recoverer answers 500 to a request whose handler panicked, and logs the
+// panic and its stack as JSON with the request's trace ID, where chi's
+// middleware.Recoverer prints plain text.
+func Recoverer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			recovered := recover()
+			if recovered == nil {
+				return
+			}
+			if recovered == http.ErrAbortHandler {
+				// Aborts the response on purpose: let net/http handle it.
+				panic(recovered)
+			}
+
+			ctx := r.Context()
+			err := fmt.Errorf("panic: %v", recovered)
+
+			span := trace.SpanFromContext(ctx)
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+
+			slog.ErrorContext(ctx, "Handler panicked", "error", err, "stack", string(debug.Stack()))
+			if r.Header.Get("Connection") != "Upgrade" {
+				w.WriteHeader(http.StatusInternalServerError)
+			}
+		}()
+
+		next.ServeHTTP(w, r)
+	})
 }
 
 // Middleware names the request's span and metrics after its chi route

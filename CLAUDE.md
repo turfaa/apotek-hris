@@ -181,8 +181,9 @@ Salary snapshots can be created to preserve historical salary data as JSON in th
 - Used in salary calculation for shift fees
 
 #### Telemetry
-- `pkg/telemetry`: OpenTelemetry traces and metrics over OTLP/HTTP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (nothing is exported otherwise), and `log/slog` JSON logs on stderr (`LOG_LEVEL`, `LOG_FORMAT=text` locally) carrying `trace_id`/`span_id` when logged with a context (`slog.InfoContext(ctx, ...)`)
-- `hris.Execute` sets it up, and wraps every command but `serve` in a root span
+- `pkg/telemetry`: OpenTelemetry traces and metrics over OTLP/HTTP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (nothing is exported otherwise), and `log/slog` JSON logs on stderr (`LOG_LEVEL`, `LOG_FORMAT=text` locally) carrying `trace_id`/`span_id`: log with the request's context (`slog.InfoContext(ctx, ...)` or `telemetry.Printf(ctx, ...)`), not `log.Printf`
+- `hris.Execute` sets it up, and wraps every command but `serve` in a root span that also stamps logs without a context
+- `telemetry.Recoverer` (in place of chi's) logs panics as JSON with the trace ID
 - Calls to vmedis-proxy-api propagate the trace context, so the proxy's spans join HRIS's trace
 - `hris.salary.journal.entries` counts journal posting outcomes
 - Never record salary amounts, bank accounts or query arguments in spans, metrics or logs
