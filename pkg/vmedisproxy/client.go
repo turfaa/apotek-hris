@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 const defaultTimeout = 2 * time.Minute
@@ -31,8 +33,13 @@ type Client struct {
 
 func New(config Config) *Client {
 	return &Client{
-		baseURL:    strings.TrimRight(config.BaseURL, "/"),
-		httpClient: &http.Client{Timeout: defaultTimeout},
+		baseURL: strings.TrimRight(config.BaseURL, "/"),
+		httpClient: &http.Client{
+			Timeout: defaultTimeout,
+			// Client spans, and the trace context, so the proxy's spans join
+			// the trace of the HRIS request.
+			Transport: otelhttp.NewTransport(http.DefaultTransport),
+		},
 	}
 }
 

@@ -5,7 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -269,7 +269,7 @@ func (s *Service) sendJournalEntry(ctx context.Context, entry claimedJournalEntr
 			s.finishJournalEntry(ctx, record, JournalEntryPending, fmt.Sprintf("gagal mengecek apakah jurnal sudah ada di Vmedis: %s", err), nil)
 			return
 		case existing != nil:
-			log.Printf("Journal entry %s was posted to Vmedis as %s without an answer", record.IdempotencyKey, existing.VoucherNo)
+			slog.InfoContext(ctx, "Journal entry was posted to Vmedis without an answer", "idempotency_key", record.IdempotencyKey, "voucher_no", existing.VoucherNo)
 			s.finishJournalEntry(ctx, record, JournalEntryPosted, "", &vmedisproxy.CreatedJournalEntry{VoucherNo: existing.VoucherNo, VmedisID: existing.VmedisID})
 			return
 		}
@@ -339,6 +339,8 @@ func (s *Service) findPostedJournalEntry(ctx context.Context, record JournalEntr
 // finishJournalEntry records the outcome of the record's attempt. A non-empty
 // errMessage is kept with a pending or failed status.
 func (s *Service) finishJournalEntry(ctx context.Context, record JournalEntryRecord, status, errMessage string, created *vmedisproxy.CreatedJournalEntry) {
+	recordJournalOutcome(ctx, status)
+
 	now := time.Now()
 
 	record.Status = status
@@ -355,9 +357,9 @@ func (s *Service) finishJournalEntry(ctx context.Context, record JournalEntryRec
 	ok, err := s.db.FinishJournalEntry(ctx, record, now)
 	switch {
 	case err != nil:
-		log.Printf("Recording journal entry %s as %s (%s): %s", record.IdempotencyKey, status, errMessage, err)
+		slog.ErrorContext(ctx, "Recording journal entry outcome", "idempotency_key", record.IdempotencyKey, "status", status, "message", errMessage, "error", err)
 	case !ok:
-		log.Printf("Journal entry %s was claimed by another request before its outcome (%s %s) was recorded", record.IdempotencyKey, status, errMessage)
+		slog.WarnContext(ctx, "Journal entry was claimed by another request before its outcome was recorded", "idempotency_key", record.IdempotencyKey, "status", status, "message", errMessage)
 	}
 }
 

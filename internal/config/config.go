@@ -42,6 +42,7 @@ var defaults = map[string]any{
 	"journal.accounts.salary_expense":      "610002", // Gaji Karyawan
 	"journal.accounts.employee_receivable": "171001", // Piutang Pegawai
 	"bank_transfer.purpose_code":           "03",     // BI-FAST purpose: Purchase
+	"database.log_level":                   "warn",   // pgx: only failed statements
 }
 
 func Load(configPaths ...string) (Config, error) {

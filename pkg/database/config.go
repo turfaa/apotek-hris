@@ -14,6 +14,9 @@ type Config struct {
 	Password string `mapstructure:"password" validate:"required"`
 	DBName   string `mapstructure:"db_name" validate:"required"`
 	SSLMode  string `mapstructure:"ssl_mode" validate:"required"`
+	// LogLevel is the pgx log level of statements: trace, debug, info, warn,
+	// error or none. Statements are traced with OpenTelemetry at any level.
+	LogLevel string `mapstructure:"log_level"`
 }
 
 func NewConnection(cfg Config) (*sqlx.DB, error) {

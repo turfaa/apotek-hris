@@ -150,12 +150,12 @@ The `salary` module depends on both `hris` and `attendance` services for calcula
 - Uses `sqlx.DB` for enhanced SQL operations
 - Connection pool managed via pgx/v5 with custom configuration
 - Decimal types registered via `pgx-shopspring-decimal` for precise calculations
-- Database logging enabled via `pgx-slog` tracer
+- Statements are traced with OpenTelemetry (`otelpgx`, without arguments) and logged through `pgx-slog` at `database.log_level` (default `warn`: failed statements only); logged statements never include their arguments
 - All queries use context for cancellation and timeouts
 
 #### HTTP Server
 - Server setup in `pkg/server/server.go`
-- Middleware: CORS (allow all), RequestID, RealIP, Logger, Recoverer, Compress, Timeout (60s)
+- Middleware: CORS (allow all), RequestID, RealIP, `telemetry.Middleware` (span named by route, `X-Trace-Id` response header, JSON access log), Recoverer, Compress, Timeout (60s); the router is wrapped in `telemetry.HTTPHandler` (OpenTelemetry server span and metrics)
 - All API routes under `/api/v1`
 - Graceful shutdown with 15-second timeout
 - Health check endpoint: `GET /health` (pings database)
@@ -179,6 +179,14 @@ Salary snapshots can be created to preserve historical salary data as JSON in th
 - Tracks daily attendance per employee
 - Configurable attendance types (e.g., present, sick leave, annual leave)
 - Used in salary calculation for shift fees
+
+#### Telemetry
+- `pkg/telemetry`: OpenTelemetry traces and metrics over OTLP/HTTP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (nothing is exported otherwise), and `log/slog` JSON logs on stderr (`LOG_LEVEL`, `LOG_FORMAT=text` locally) carrying `trace_id`/`span_id` when logged with a context (`slog.InfoContext(ctx, ...)`)
+- `hris.Execute` sets it up, and wraps every command but `serve` in a root span
+- Calls to vmedis-proxy-api propagate the trace context, so the proxy's spans join HRIS's trace
+- `hris.salary.journal.entries` counts journal posting outcomes
+- Never record salary amounts, bank accounts or query arguments in spans, metrics or logs
+- Cluster side and dashboards: `docs/observability.md` in turfaa/deployments
 
 ### Database Conventions
 

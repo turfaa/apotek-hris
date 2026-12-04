@@ -4,14 +4,18 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 
 	pgxdecimal "github.com/jackc/pgx-shopspring-decimal"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/multitracer"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/jackc/pgx/v5/tracelog"
 	"github.com/jmoiron/sqlx"
 	pgxslog "github.com/mcosta74/pgx-slog"
+
+	"github.com/exaring/otelpgx"
 )
 
 func NewPostgresConnection(ctx context.Context, config Config) (*sqlx.DB, error) {
@@ -28,15 +32,32 @@ func NewPostgresConnection(ctx context.Context, config Config) (*sqlx.DB, error)
 		return nil
 	}
 
-	poolConfig.ConnConfig.Tracer = &tracelog.TraceLog{
-		Logger:   pgxslog.NewLogger(slog.Default()),
-		LogLevel: tracelog.LogLevelInfo,
-		Config:   tracelog.DefaultTraceLogConfig(),
+	logLevel := tracelog.LogLevelWarn
+	if config.LogLevel != "" {
+		logLevel, err = tracelog.LogLevelFromString(config.LogLevel)
+		if err != nil {
+			return nil, fmt.Errorf("parse database log level: %w", err)
+		}
 	}
+
+	poolConfig.ConnConfig.Tracer = multitracer.New(
+		// Statements are recorded without their arguments, which hold
+		// salary and bank account data.
+		otelpgx.NewTracer(otelpgx.WithTrimSQLInSpanName()),
+		&tracelog.TraceLog{
+			Logger:   withoutArgs{pgxslog.NewLogger(slog.Default())},
+			LogLevel: logLevel,
+			Config:   tracelog.DefaultTraceLogConfig(),
+		},
+	)
 
 	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
 		return nil, fmt.Errorf("create database pool: %w", err)
+	}
+
+	if err := otelpgx.RecordStats(pool); err != nil {
+		return nil, fmt.Errorf("record database pool stats: %w", err)
 	}
 
 	stdDB := stdlib.OpenDBFromPool(pool)
@@ -47,4 +68,17 @@ func NewPostgresConnection(ctx context.Context, config Config) (*sqlx.DB, error)
 	}
 
 	return db, nil
+}
+
+// withoutArgs drops the arguments of logged statements, which hold salary and
+// bank account data.
+type withoutArgs struct{ tracelog.Logger }
+
+func (l withoutArgs) Log(ctx context.Context, level tracelog.LogLevel, msg string, data map[string]any) {
+	if _, ok := data["args"]; ok {
+		data = maps.Clone(data)
+		delete(data, "args")
+	}
+
+	l.Logger.Log(ctx, level, msg, data)
 }

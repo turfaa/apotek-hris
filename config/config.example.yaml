@@ -3,6 +3,9 @@ database:
   port: 5432
   db_name: apotek_hris
   ssl_mode: false
+  # pgx statement logging: trace, debug, info, warn (default: failed
+  # statements only), error or none. Arguments are never logged.
+  log_level: warn
 
 server:
   port: 8080
