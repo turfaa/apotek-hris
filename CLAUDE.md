@@ -150,7 +150,7 @@ The `salary` module depends on both `hris` and `attendance` services for calcula
 - Uses `sqlx.DB` for enhanced SQL operations
 - Connection pool managed via pgx/v5 with custom configuration
 - Decimal types registered via `pgx-shopspring-decimal` for precise calculations
-- Statements are traced with OpenTelemetry (`otelpgx`, without arguments) and logged through `pgx-slog` at `database.log_level` (default `warn`: failed statements only); logged statements never include their arguments
+- Statements are traced with OpenTelemetry (`otelpgx`, without arguments, only under a request's or job's span: `telemetry.ChildOnly`) and logged through `pgx-slog` at `database.log_level` (default `warn`: failed statements only); logged statements never include their arguments
 - All queries use context for cancellation and timeouts
 
 #### HTTP Server

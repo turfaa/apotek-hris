@@ -16,6 +16,8 @@ import (
 	pgxslog "github.com/mcosta74/pgx-slog"
 
 	"github.com/exaring/otelpgx"
+
+	"github.com/turfaa/apotek-hris/pkg/telemetry"
 )
 
 func NewPostgresConnection(ctx context.Context, config Config) (*sqlx.DB, error) {
@@ -42,8 +44,13 @@ func NewPostgresConnection(ctx context.Context, config Config) (*sqlx.DB, error)
 
 	poolConfig.ConnConfig.Tracer = multitracer.New(
 		// Statements are recorded without their arguments, which hold
-		// salary and bank account data.
-		otelpgx.NewTracer(otelpgx.WithTrimSQLInSpanName()),
+		// salary and bank account data. Only under a request's or job's span:
+		// health-check pings and the pool's own connections would each be a
+		// trace of their own.
+		otelpgx.NewTracer(
+			otelpgx.WithTrimSQLInSpanName(),
+			otelpgx.WithTracerProvider(telemetry.ChildOnly(nil)),
+		),
 		&tracelog.TraceLog{
 			Logger:   withoutArgs{pgxslog.NewLogger(slog.Default())},
 			LogLevel: logLevel,
