@@ -10,10 +10,10 @@ import (
 	"github.com/shopspring/decimal"
 	"github.com/turfaa/apotek-hris/internal/attendance"
 	"github.com/turfaa/apotek-hris/internal/hris"
-	"github.com/turfaa/apotek-hris/internal/salary/bifast"
 	"github.com/turfaa/apotek-hris/internal/salary/payslip"
 	"github.com/turfaa/apotek-hris/pkg/timex"
 	"github.com/turfaa/apotek-hris/pkg/validatorx"
+	bifast "github.com/turfaa/ocbc-bifast-generator"
 	"golang.org/x/sync/errgroup"
 )
 

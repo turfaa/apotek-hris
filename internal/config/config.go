@@ -4,12 +4,12 @@ import (
 	"fmt"
 
 	"github.com/turfaa/apotek-hris/internal/salary"
-	"github.com/turfaa/apotek-hris/internal/salary/bifast"
 	"github.com/turfaa/apotek-hris/internal/salary/payslip"
 	"github.com/turfaa/apotek-hris/pkg/database"
 	"github.com/turfaa/apotek-hris/pkg/server"
 	"github.com/turfaa/apotek-hris/pkg/validatorx"
 	"github.com/turfaa/apotek-hris/pkg/vmedisproxy"
+	bifast "github.com/turfaa/ocbc-bifast-generator"
 
 	"github.com/spf13/viper"
 )

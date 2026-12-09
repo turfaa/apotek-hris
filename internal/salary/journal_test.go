@@ -17,11 +17,11 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/shopspring/decimal"
 	"github.com/turfaa/apotek-hris/internal/hris"
-	"github.com/turfaa/apotek-hris/internal/salary/bifast"
 	"github.com/turfaa/apotek-hris/internal/salary/payslip"
 	"github.com/turfaa/apotek-hris/pkg/database"
 	"github.com/turfaa/apotek-hris/pkg/timex"
 	"github.com/turfaa/apotek-hris/pkg/vmedisproxy"
+	bifast "github.com/turfaa/ocbc-bifast-generator"
 )
 
 var testAccounts = JournalAccounts{Bank: "111004", SalaryExpense: "610002", EmployeeReceivable: "171001"}

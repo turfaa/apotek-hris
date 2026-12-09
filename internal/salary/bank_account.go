@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/turfaa/apotek-hris/internal/salary/bifast"
+	bifast "github.com/turfaa/ocbc-bifast-generator"
 )
 
 // BankAccount is the account an employee's salary is transferred to. It is

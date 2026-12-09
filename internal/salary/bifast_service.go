@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/shopspring/decimal"
-	"github.com/turfaa/apotek-hris/internal/salary/bifast"
 	"github.com/turfaa/apotek-hris/pkg/timex"
+	bifast "github.com/turfaa/ocbc-bifast-generator"
 )
 
 // Reasons an employee cannot be paid by the transfer file.
@@ -274,12 +274,12 @@ func (s *Service) RenderBIFAST(ctx context.Context, req RenderBIFASTRequest, now
 		}
 
 		transfers = append(transfers, bifast.Transfer{
-			CustomerRef:   bifast.CustomerRef(req.Month.Year, req.Month.Month, row.EmployeeID),
+			CustomerRef:   bifastCustomerRef(req.Month.Year, req.Month.Month, row.EmployeeID),
 			BankBIC:       row.BankBIC,
 			AccountNumber: row.AccountNumber,
 			AccountName:   row.AccountName,
 			Amount:        row.Amount,
-			Remarks:       bifast.Remarks(req.Month.Year, req.Month.Month),
+			Remarks:       bifastRemarks(req.Month.Year, req.Month.Month),
 		})
 		total = total.Add(row.Amount)
 	}
@@ -294,7 +294,7 @@ func (s *Service) RenderBIFAST(ctx context.Context, req RenderBIFASTRequest, now
 	}
 
 	return BIFASTFile{
-		Filename: bifast.Filename(req.Month.Year, req.Month.Month, now),
+		Filename: bifastFilename(req.Month.Year, req.Month.Month, now),
 		Content:  content,
 		Count:    len(transfers),
 		Total:    total,

@@ -144,6 +144,8 @@ github.com/subosito/gotenv v1.6.0 h1:9NlTDc1FTs4qu0DDq7AEtTPNw6SVm7uBMsUCUjABIf8
 github.com/subosito/gotenv v1.6.0/go.mod h1:Dk4QP5c2W3ibzajGcXpNraDfq2IrhjMIvMSWPKKo0FU=
 github.com/turfaa/go-date v0.0.2 h1:bEIo36DGwpffK03NHev0EcCw08gYRqUwUh1Q3tgNQ6k=
 github.com/turfaa/go-date v0.0.2/go.mod h1:P4lCPHDlMZHhcKX3v2f+MHliNX9S+o9nwUItIw9iCjY=
+github.com/turfaa/ocbc-bifast-generator v0.1.0 h1:/eRYY+KYpBqTqjghYnLHCyF05a6dFdW0T2Hf2J2CLgw=
+github.com/turfaa/ocbc-bifast-generator v0.1.0/go.mod h1:DhCQzMaqdZTmcH7l3j6xWml+GjzFQKXsi3ckwgYCdtY=
 go.opentelemetry.io/auto/sdk v1.2.2 h1:ErNn7NW2t1F9CFBLb9iyPMyLRbcEd07l5m/StCe9AEE=
 go.opentelemetry.io/auto/sdk v1.2.2/go.mod h1:Ca3X8ec6gdTYjAirla//dnp05ECtQPfN4Ut74OJLVsQ=
 go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 h1:LxwW/9ctSCv+QkE/cLR7M91ZIkXNMqJtEMi1vCw9U8s=

@@ -14,9 +14,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/shopspring/decimal"
 	"github.com/turfaa/apotek-hris/internal/hris"
-	"github.com/turfaa/apotek-hris/internal/salary/bifast"
 	"github.com/turfaa/apotek-hris/internal/salary/payslip"
 	"github.com/turfaa/apotek-hris/pkg/timex"
+	bifast "github.com/turfaa/ocbc-bifast-generator"
 )
 
 // testBankTransfer is made up.
@@ -195,7 +195,7 @@ func TestBIFASTPreviewAndRender(t *testing.T) {
 	if len(line) != bifast.LineLength {
 		t.Fatalf("line is %d characters", len(line))
 	}
-	if got := strings.TrimSpace(line[34:54]); got != bifast.CustomerRef(env.month.Year, env.month.Month, env.employees["A"]) {
+	if got := strings.TrimSpace(line[34:54]); got != bifastCustomerRef(env.month.Year, env.month.Month, env.employees["A"]) {
 		t.Errorf("customer ref = %q", got)
 	}
 	if got := line[109:127]; got != "000000002500000.00" {
