@@ -1610,10 +1610,11 @@ paths:
         - Salary
       summary: Download an OCBC BI-FAST transfer file
       description: |
-        Makes an OCBC Business Non Bulk File Upload file (BI-FAST, FAST01)
-        paying each employee their snapshot's `salary.total` for the month,
-        dated today (Asia/Jakarta). Every line is 7709 ASCII characters,
-        CRLF-terminated. The CustomerRef is `GJ<YYYYMM>-<employeeID>` with
+        Makes an OCBC Business Non Bulk File Upload file paying each
+        employee their snapshot's `salary.total` for the month: by BI-FAST
+        (FAST01), or by Internal Fund Transfer (IFT) when their account is
+        at OCBC (NISPIDJA, or SYONIDJ1 OCBC UUS). It is dated today
+        (Asia/Jakarta). Every line is 7709 ASCII characters, CRLF-terminated. The CustomerRef is `GJ<YYYYMM>-<employeeID>` with
         OCBC's DoubleCheck_CustRefNo on, so OCBC refuses the same salary
         twice. The selection is checked again here, whatever the preview
         said. Each download is logged with `X-Email`, the month, the count
@@ -1739,7 +1740,7 @@ paths:
       summary: Set an employee's bank account
       description: |
         Creates or replaces the bank account. The BIC must be on OCBC's
-        BI-FAST participant list. The account number is 1 to 19 digits; the
+        BI-FAST participant list, or be OCBC itself (NISPIDJA). The account number is 1 to 19 digits; the
         account name 1 to 100 letters, digits, spaces and `. , / - '`
         (spaces are collapsed).
       requestBody:
@@ -1795,8 +1796,8 @@ paths:
       summary: List OCBC's BI-FAST participant banks
       description: |
         The banks a salary can be transferred to, with each bank's name
-        exactly as OCBC spells it (OCBC refuses any other spelling). Ordered
-        by name.
+        exactly as OCBC spells it (OCBC refuses any other spelling), plus
+        OCBC itself (NISPIDJA, "BANK OCBC NISP"). Ordered by name.
       responses:
         '200':
           description: The participants

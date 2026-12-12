@@ -302,3 +302,24 @@ func TestBIFASTSelectionResponse(t *testing.T) {
 		t.Errorf("body = %+v", body)
 	}
 }
+
+// An employee with an OCBC account is paid by Internal Fund Transfer.
+func TestBIFASTRenderOCBCAccountIsInternalTransfer(t *testing.T) {
+	env := newBIFASTTestEnv(t)
+	now := time.Date(2026, 11, 28, 20, 0, 0, 0, time.UTC)
+
+	env.snapshot(t, "A", 3_000_000)
+	env.account(t, "A", bifast.OCBCBIC)
+	env.snapshot(t, "B", 2_000_000)
+	env.account(t, "B", bifast.OCBCSyariahBIC)
+
+	file, err := env.service.RenderBIFAST(context.Background(), RenderBIFASTRequest{Month: env.month, EmployeeIDs: []int64{env.employees["A"], env.employees["B"]}}, now)
+	if err != nil {
+		t.Fatalf("RenderBIFAST: %v", err)
+	}
+	for i, line := range strings.Split(strings.TrimSuffix(string(file.Content), "\r\n"), "\r\n") {
+		if got := line[30:34]; got != "IFT " {
+			t.Errorf("line %d product type = %q, want IFT", i+1, got)
+		}
+	}
+}
