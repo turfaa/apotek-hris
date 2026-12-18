@@ -1893,7 +1893,7 @@ paths:
       tags:
         - ED Sales
       summary: Search sale lines to record
-      description: Discounted sale lines (at most 50) sold in the range (at most 31 days), matching the invoice number or drug name.
+      description: Sale lines (at most 50; only discounted ones unless discounted=false) sold in the range (at most 31 days), matching the invoice number or drug name.
       parameters:
         - $ref: '#/components/parameters/XEmail'
         - name: q
@@ -1912,6 +1912,12 @@ paths:
           schema:
             type: string
             format: date
+        - name: discounted
+          in: query
+          description: Only lines with a discount (the default); false includes lines without one.
+          schema:
+            type: boolean
+            default: true
       responses:
         '200':
           description: The candidates
@@ -2045,7 +2051,7 @@ components:
                 type: string
                 description: |
                   invalid_request, missing_email, duplicate_line, line_not_found,
-                  not_discounted, recipient_required, recipient_resolved,
+                  recipient_required, recipient_resolved,
                   employee_not_found, already_recorded, snapshot_exists,
                   not_found, proxy_refused or proxy_failed.
               message:

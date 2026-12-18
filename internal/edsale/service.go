@@ -205,15 +205,16 @@ func (s *Service) decorate(r *Record, locked map[int64]map[timex.Month]bool) {
 	r.Locked = locked[r.Employee.ID][r.SalaryMonth]
 }
 
-// SearchCandidates returns the discounted sale lines sold from `from` to
-// `until` (YYYY-MM-DD) that match query, with the recipient their bonus would
-// go to, whether they are already recorded and the month they would be paid in.
-func (s *Service) SearchCandidates(ctx context.Context, email, query, from, until string) (CandidatesResponse, error) {
+// SearchCandidates returns the sale lines sold from `from` to `until`
+// (YYYY-MM-DD) that match query, only the discounted ones when
+// discountedOnly, with the recipient their bonus would go to, whether they
+// are already recorded and the month they would be paid in.
+func (s *Service) SearchCandidates(ctx context.Context, email, query, from, until string, discountedOnly bool) (CandidatesResponse, error) {
 	lines, err := s.saleLines.SearchSaleLines(ctx, email, vmedisproxy.SearchSaleLinesRequest{
 		Query:          query,
 		From:           from,
 		Until:          until,
-		DiscountedOnly: true,
+		DiscountedOnly: discountedOnly,
 		Limit:          candidateLimit,
 	})
 	if err != nil {
@@ -339,9 +340,6 @@ func (s *Service) Create(ctx context.Context, actor Actor, req CreateRequest) ([
 		line, ok := byKey[key]
 		if !ok {
 			return nil, &Error{Status: http.StatusBadRequest, Code: "line_not_found", Message: fmt.Sprintf("baris %d faktur %s tidak ditemukan", l.IDInSale, l.InvoiceNumber), InvoiceNumber: l.InvoiceNumber}
-		}
-		if !line.Discount.IsPositive() {
-			return nil, &Error{Status: http.StatusBadRequest, Code: "not_discounted", Message: fmt.Sprintf("baris %d faktur %s tidak punya diskon", l.IDInSale, l.InvoiceNumber), InvoiceNumber: l.InvoiceNumber}
 		}
 		if recorded[key] {
 			return nil, alreadyRecorded(l.InvoiceNumber)

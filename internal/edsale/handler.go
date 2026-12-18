@@ -69,7 +69,8 @@ func (h *Handler) GetMonth(w http.ResponseWriter, r *http.Request) {
 	httpx.Ok(w, report)
 }
 
-// SearchCandidates answers GET /ed-sales/candidates?q=&from=&until=.
+// SearchCandidates answers GET /ed-sales/candidates?q=&from=&until=[&discounted=false].
+// Only discounted lines unless discounted is false.
 func (h *Handler) SearchCandidates(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if q.Get("from") == "" || q.Get("until") == "" {
@@ -77,7 +78,17 @@ func (h *Handler) SearchCandidates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := h.service.SearchCandidates(r.Context(), r.Header.Get(headerEmail), strings.TrimSpace(q.Get("q")), q.Get("from"), q.Get("until"))
+	discountedOnly := true
+	if raw := q.Get("discounted"); raw != "" {
+		v, err := strconv.ParseBool(raw)
+		if err != nil {
+			writeError(w, badRequest("invalid_request", "discounted must be true or false"))
+			return
+		}
+		discountedOnly = v
+	}
+
+	res, err := h.service.SearchCandidates(r.Context(), r.Header.Get(headerEmail), strings.TrimSpace(q.Get("q")), q.Get("from"), q.Get("until"), discountedOnly)
 	if err != nil {
 		writeError(w, err)
 		return

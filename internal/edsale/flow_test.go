@@ -253,9 +253,6 @@ func TestEDSalesFlow(t *testing.T) {
 	if code, body := env.do(http.MethodPost, "/ed-sales", fmt.Sprintf(`{"lines":[{"invoiceNumber":%q,"idInSale":1,"employeeId":%d}]}`, env.invoice("PJ-A"), env.c.ID)); code != http.StatusBadRequest || !strings.Contains(body, "recipient_resolved") {
 		t.Errorf("overriding a resolved recipient: %d %s", code, body)
 	}
-	if code, body := env.do(http.MethodPost, "/ed-sales", fmt.Sprintf(`{"lines":[{"invoiceNumber":%q,"idInSale":1}]}`, env.invoice("PJ-N"))); code != http.StatusBadRequest || !strings.Contains(body, "not_discounted") {
-		t.Errorf("line without discount: %d %s", code, body)
-	}
 	if code, body := env.do(http.MethodPost, "/ed-sales", fmt.Sprintf(`{"lines":[{"invoiceNumber":%q,"idInSale":7}]}`, env.invoice("PJ-A"))); code != http.StatusBadRequest || !strings.Contains(body, "line_not_found") {
 		t.Errorf("missing line: %d %s", code, body)
 	}
@@ -352,6 +349,25 @@ func TestEDSalesFlow(t *testing.T) {
 	}
 	if code, body := env.do(http.MethodPost, "/ed-sales", fmt.Sprintf(`{"lines":[{"invoiceNumber":%q,"idInSale":1}]}`, env.invoice("PJ-B"))); code != http.StatusCreated {
 		t.Errorf("record again after delete: %d %s", code, body)
+	}
+
+	// Lines without a discount show when asked for, and can be recorded: the
+	// base is the full price.
+	code, body = env.do(http.MethodGet, "/ed-sales/candidates?discounted=false&from=2026-12-01&until=2026-12-31&q="+env.suffix, "")
+	if code != http.StatusOK || !strings.Contains(body, env.invoice("PJ-N")) {
+		t.Errorf("candidates with discounted=false must include PJ-N: %d %s", code, body)
+	}
+	if code, body := env.do(http.MethodGet, "/ed-sales/candidates?discounted=maybe&from=2026-12-01&until=2026-12-31", ""); code != http.StatusBadRequest {
+		t.Errorf("discounted=maybe: %d %s", code, body)
+	}
+	code, body = env.do(http.MethodPost, "/ed-sales", fmt.Sprintf(`{"lines":[{"invoiceNumber":%q,"idInSale":1}]}`, env.invoice("PJ-N")))
+	if code != http.StatusCreated {
+		t.Fatalf("line without discount: %d %s", code, body)
+	}
+	if recN := decode[struct {
+		Records []edsale.Record `json:"records"`
+	}](t, body).Records[0]; !recN.Base.Equal(decimal.NewFromInt(5000)) || !recN.Bonus.Equal(decimal.NewFromInt(500)) {
+		t.Errorf("PJ-N record: %+v", recN)
 	}
 
 	// Writes need the user's email.

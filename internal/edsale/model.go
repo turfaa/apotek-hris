@@ -154,7 +154,7 @@ type MonthReport struct {
 	SnapshottedEmployeeIDs []int64 `json:"snapshottedEmployeeIds"`
 }
 
-// Candidate is a discounted sale line that can be recorded as an ED sale.
+// Candidate is a sale line that can be recorded as an ED sale.
 type Candidate struct {
 	InvoiceNumber string          `json:"invoiceNumber"`
 	IDInSale      int             `json:"idInSale"`
