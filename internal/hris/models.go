@@ -13,6 +13,12 @@ type Employee struct {
 	ShowInAttendances bool            `db:"show_in_attendances" json:"showInAttendances"`
 	IsActive          bool            `db:"is_active" json:"isActive"`
 
+	// VmedisSalesmanName and VmedisCashierUsername are the employee's names
+	// in Vmedis sales: the salesman's full name and the cashier's username.
+	// ED sale bonuses go to the employee they name. Nil when not linked.
+	VmedisSalesmanName    *string `db:"vmedis_salesman_name" json:"vmedisSalesmanName"`
+	VmedisCashierUsername *string `db:"vmedis_cashier_username" json:"vmedisCashierUsername"`
+
 	CreatedAt time.Time `db:"created_at" json:"createdAt"`
 	UpdatedAt time.Time `db:"updated_at" json:"updatedAt"`
 }
@@ -37,6 +43,11 @@ type UpdateEmployeeRequest struct {
 
 	// IsActive keeps its current value if not provided.
 	IsActive *bool `json:"isActive"`
+
+	// VmedisSalesmanName and VmedisCashierUsername keep their current values
+	// if not provided; an empty (or blank) string unlinks.
+	VmedisSalesmanName    *string `json:"vmedisSalesmanName" validate:"omitnil,max=200"`
+	VmedisCashierUsername *string `json:"vmedisCashierUsername" validate:"omitnil,max=200"`
 }
 
 type WorkType struct {

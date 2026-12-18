@@ -8,6 +8,7 @@ import (
 
 	"github.com/turfaa/apotek-hris/docs"
 	"github.com/turfaa/apotek-hris/internal/attendance"
+	"github.com/turfaa/apotek-hris/internal/edsale"
 	"github.com/turfaa/apotek-hris/internal/hris"
 	"github.com/turfaa/apotek-hris/internal/salary"
 	"github.com/turfaa/apotek-hris/internal/salary/payslip"
@@ -19,6 +20,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 	"github.com/jmoiron/sqlx"
+	"github.com/shopspring/decimal"
 )
 
 type Server struct {
@@ -27,21 +29,31 @@ type Server struct {
 	journal      salary.JournalConfig
 	journalProxy salary.JournalProxy
 	bankTransfer bifast.Config
+	edSales      EDSalesConfig
 	db           *sqlx.DB
 	server       *http.Server
+}
+
+// EDSalesConfig configures ED sales: the bonus rate of new records, and the
+// sale lines they are picked from.
+type EDSalesConfig struct {
+	Rate      decimal.Decimal
+	SaleLines edsale.SaleLines
 }
 
 // New returns a server. letterhead is printed on pay slips; when it is not
 // configured, pay slip PDFs are refused. journal and journalProxy post salary
 // snapshots to the Vmedis journal. bankTransfer makes the OCBC BI-FAST salary
-// transfer file; when it is not configured, the file is refused.
-func New(config Config, letterhead payslip.Letterhead, journal salary.JournalConfig, journalProxy salary.JournalProxy, bankTransfer bifast.Config, db *sqlx.DB) *Server {
+// transfer file; when it is not configured, the file is refused. edSales
+// configures ED sales.
+func New(config Config, letterhead payslip.Letterhead, journal salary.JournalConfig, journalProxy salary.JournalProxy, bankTransfer bifast.Config, edSales EDSalesConfig, db *sqlx.DB) *Server {
 	return &Server{
 		config:       config,
 		letterhead:   letterhead,
 		journal:      journal,
 		journalProxy: journalProxy,
 		bankTransfer: bankTransfer,
+		edSales:      edSales,
 		db:           db,
 	}
 }
@@ -91,17 +103,20 @@ func (s *Server) setupRoutes(r *chi.Mux) {
 
 	hrisService := hris.NewService(s.db)
 	attendanceService := attendance.NewService(s.db)
-	salaryService := salary.NewService(s.db, hrisService, attendanceService, s.letterhead, s.journal, s.journalProxy, s.bankTransfer)
+	edSaleService := edsale.NewService(s.db, s.edSales.Rate, s.edSales.SaleLines, hrisService)
+	salaryService := salary.NewService(s.db, hrisService, attendanceService, s.letterhead, s.journal, s.journalProxy, s.bankTransfer, edSaleService)
 
 	hrisHandler := hris.NewHandler(hrisService)
 	attendanceHandler := attendance.NewHandler(attendanceService, hrisService)
 	salaryHandler := salary.NewHandler(salaryService)
+	edSaleHandler := edsale.NewHandler(edSaleService)
 
 	r.Group(func(r chi.Router) {
 		r.Route("/api/v1", func(r chi.Router) {
 			hrisHandler.RegisterRoutes(r)
 			attendanceHandler.RegisterRoutes(r)
 			salaryHandler.RegisterRoutes(r)
+			edSaleHandler.RegisterRoutes(r)
 		})
 	})
 }

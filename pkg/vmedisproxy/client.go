@@ -10,8 +10,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/shopspring/decimal"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
@@ -148,6 +151,106 @@ func (c *Client) FindJournalEntries(ctx context.Context, email, date, query stri
 	}
 
 	return res.Entries, nil
+}
+
+// SaleLine is one line of a Vmedis sale, as dumped by the proxy. Discount is
+// in rupiah. Salesman is the salesman's full name (empty when none) and
+// Cashier the cashier's username.
+type SaleLine struct {
+	InvoiceNumber string          `json:"invoiceNumber"`
+	IDInSale      int             `json:"idInSale"`
+	SoldAt        time.Time       `json:"soldAt"`
+	Salesman      string          `json:"salesman"`
+	Cashier       string          `json:"cashier"`
+	DrugCode      string          `json:"drugCode"`
+	DrugName      string          `json:"drugName"`
+	Batch         string          `json:"batch"`
+	Amount        decimal.Decimal `json:"amount"`
+	Unit          string          `json:"unit"`
+	UnitPrice     decimal.Decimal `json:"unitPrice"`
+	Discount      decimal.Decimal `json:"discount"`
+	Tuslah        decimal.Decimal `json:"tuslah"`
+	Embalase      decimal.Decimal `json:"embalase"`
+	Total         decimal.Decimal `json:"total"`
+}
+
+// SaleLineKey identifies one line of a sale.
+type SaleLineKey struct {
+	InvoiceNumber string
+	IDInSale      int
+}
+
+// SearchSaleLinesRequest searches the sale lines sold from From to Until
+// (YYYY-MM-DD, at most 31 days) by invoice number or drug name.
+type SearchSaleLinesRequest struct {
+	Query          string
+	From           string
+	Until          string
+	DiscountedOnly bool
+	Limit          int
+}
+
+// SearchSaleLines returns the matching sale lines, most recent first. email is
+// the X-Email the proxy authorises (as admin or staff).
+func (c *Client) SearchSaleLines(ctx context.Context, email string, req SearchSaleLinesRequest) ([]SaleLine, error) {
+	query := url.Values{
+		"q":          {req.Query},
+		"from":       {req.From},
+		"until":      {req.Until},
+		"discounted": {strconv.FormatBool(req.DiscountedOnly)},
+	}
+	if req.Limit > 0 {
+		query.Set("limit", strconv.Itoa(req.Limit))
+	}
+
+	var res struct {
+		Lines []SaleLine `json:"lines"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1/sales/units", query, map[string]string{"X-Email": email}, nil, &res); err != nil {
+		return nil, fmt.Errorf("search sale lines: %w", err)
+	}
+
+	return res.Lines, nil
+}
+
+// LookupSaleLines returns the sale lines with the given keys that exist (at
+// most 100 keys).
+func (c *Client) LookupSaleLines(ctx context.Context, email string, keys []SaleLineKey) ([]SaleLine, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+
+	query := url.Values{}
+	for _, key := range keys {
+		query.Add("line", fmt.Sprintf("%d:%s", key.IDInSale, key.InvoiceNumber))
+	}
+
+	var res struct {
+		Lines []SaleLine `json:"lines"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1/sales/units/lookup", query, map[string]string{"X-Email": email}, nil, &res); err != nil {
+		return nil, fmt.Errorf("look up sale lines: %w", err)
+	}
+
+	return res.Lines, nil
+}
+
+// SalesAccounts are the distinct salesman names and cashier usernames that
+// recent sales were recorded with.
+type SalesAccounts struct {
+	Salesmen []string `json:"salesmen"`
+	Cashiers []string `json:"cashiers"`
+}
+
+// GetSalesAccounts returns the salesmen and cashiers of the last 180 days of
+// sales.
+func (c *Client) GetSalesAccounts(ctx context.Context, email string) (SalesAccounts, error) {
+	var res SalesAccounts
+	if err := c.do(ctx, http.MethodGet, "/v1/sales/accounts", nil, map[string]string{"X-Email": email}, nil, &res); err != nil {
+		return SalesAccounts{}, fmt.Errorf("get sales accounts: %w", err)
+	}
+
+	return res, nil
 }
 
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, headers map[string]string, body []byte, target any) error {

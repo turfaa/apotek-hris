@@ -232,7 +232,7 @@ func newJournalTestEnv(t *testing.T) *journalTestEnv {
 	proxy := newFakeProxy()
 
 	env := &journalTestEnv{
-		service: NewService(db, hris.NewService(db), nil, payslip.Letterhead{}, JournalConfig{Accounts: testAccounts}, proxy, bifast.Config{}),
+		service: NewService(db, hris.NewService(db), nil, payslip.Letterhead{}, JournalConfig{Accounts: testAccounts}, proxy, bifast.Config{}, nil),
 		proxy:   proxy,
 		db:      db,
 		poster:  JournalPoster{Email: "admin@example.com", Name: "Admin Satu"},

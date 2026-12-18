@@ -3,8 +3,12 @@ package hris
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/shopspring/decimal"
@@ -21,13 +25,19 @@ type Queryer interface {
 	Rebind(query string) string
 }
 
+// uniqueViolation is the Postgres error code of a unique constraint violation.
+const uniqueViolation = "23505"
+
+// employeeColumns are the columns of an Employee.
+const employeeColumns = `id, name, shift_fee, show_in_attendances, is_active, vmedis_salesman_name, vmedis_cashier_username, created_at, updated_at`
+
 func New(db *sqlx.DB) *DB {
 	return &DB{db: db}
 }
 
 func (d *DB) GetEmployees(ctx context.Context) ([]Employee, error) {
 	query := `
-	SELECT id, name, shift_fee, show_in_attendances, is_active, created_at, updated_at 
+	SELECT ` + employeeColumns + `
 	FROM employees
 	ORDER BY id ASC`
 	query = d.db.Rebind(query)
@@ -46,7 +56,7 @@ func (d *DB) GetEmployeesByIDs(ctx context.Context, ids []int64) ([]Employee, er
 	}
 
 	query := `
-	SELECT id, name, shift_fee, show_in_attendances, is_active, created_at, updated_at
+	SELECT ` + employeeColumns + `
 	FROM employees
 	WHERE id IN (?)`
 
@@ -67,7 +77,7 @@ func (d *DB) GetEmployeesByIDs(ctx context.Context, ids []int64) ([]Employee, er
 
 func (d *DB) GetEmployee(ctx context.Context, id int64) (Employee, error) {
 	query := `
-	SELECT id, name, shift_fee, show_in_attendances, is_active, created_at, updated_at
+	SELECT ` + employeeColumns + `
 	FROM employees
 	WHERE id = ?`
 	query = d.db.Rebind(query)
@@ -85,7 +95,7 @@ func (d *DB) CreateEmployee(ctx context.Context, request CreateEmployeeRequest) 
 	query := `
 	INSERT INTO employees (name, shift_fee, show_in_attendances, is_active)
 	VALUES (?, ?, ?, ?)
-	RETURNING id, name, shift_fee, show_in_attendances, is_active, created_at, updated_at`
+	RETURNING ` + employeeColumns
 	query = d.db.Rebind(query)
 
 	showInAttendances := true
@@ -111,14 +121,26 @@ func (d *DB) CreateEmployee(ctx context.Context, request CreateEmployeeRequest) 
 func (d *DB) UpdateEmployee(ctx context.Context, id int64, request UpdateEmployeeRequest) (Employee, error) {
 	query := `
 	UPDATE employees
-	SET name = ?, shift_fee = ?, show_in_attendances = COALESCE(?, show_in_attendances), is_active = COALESCE(?, is_active), updated_at = CURRENT_TIMESTAMP
+	SET name = ?, shift_fee = ?, show_in_attendances = COALESCE(?, show_in_attendances), is_active = COALESCE(?, is_active),
+		vmedis_salesman_name = CASE WHEN ?::boolean THEN NULLIF(TRIM(?::text), '') ELSE vmedis_salesman_name END,
+		vmedis_cashier_username = CASE WHEN ?::boolean THEN NULLIF(TRIM(?::text), '') ELSE vmedis_cashier_username END,
+		updated_at = CURRENT_TIMESTAMP
 	WHERE id = ?
-	RETURNING id, name, shift_fee, show_in_attendances, is_active, created_at, updated_at`
+	RETURNING ` + employeeColumns
 	query = d.db.Rebind(query)
-	args := []any{request.Name, request.ShiftFee, request.ShowInAttendances, request.IsActive, id}
+	args := []any{
+		request.Name, request.ShiftFee, request.ShowInAttendances, request.IsActive,
+		request.VmedisSalesmanName != nil, request.VmedisSalesmanName,
+		request.VmedisCashierUsername != nil, request.VmedisCashierUsername,
+		id,
+	}
 
 	var employee Employee
 	if err := d.db.GetContext(ctx, &employee, query, args...); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation && strings.Contains(pgErr.ConstraintName, "vmedis") {
+			return Employee{}, ErrVmedisNameTaken
+		}
 		return Employee{}, fmt.Errorf("get context from db: %w", err)
 	}
 
@@ -130,7 +152,7 @@ func (d *DB) UpdateEmployeeShiftFee(ctx context.Context, id int64, shiftFee deci
 	UPDATE employees 
 	SET shift_fee = ?, updated_at = CURRENT_TIMESTAMP
 	WHERE id = ? 
-	RETURNING id, name, shift_fee, show_in_attendances, is_active, created_at, updated_at`
+	RETURNING ` + employeeColumns
 	query = d.db.Rebind(query)
 	args := []any{shiftFee, id}
 

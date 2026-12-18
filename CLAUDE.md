@@ -175,6 +175,13 @@ Salary snapshots can be created to preserve historical salary data as JSON in th
 - Soft delete support: deleted_at and deleted_by fields
 - Can generate patient-facing work log printouts
 
+#### ED Sales (`internal/edsale`, `/api/v1/ed-sales`)
+- Staff record near-expired (ED) drugs sold at a discount; the seller gets `ed_sales.bonus_rate` (default 0.1) of the base, `unit_price x amount - discount`, as a "Bonus penjualan ED" salary component
+- Sale lines come from vmedis-proxy-api (`/v1/sales/units`, `/v1/sales/units/lookup`), which authorises the forwarded `X-Email` as admin or staff; every amount is copied server-side from the proxy, never from the request
+- The recipient is the employee whose `vmedis_salesman_name` is the sale's salesman, or, without one, whose `vmedis_cashier_username` is its cashier (case-insensitive, unique per employee); otherwise the user picks one (`manual`)
+- Each record has a `salary_month`: the sale's month, or the first later month the recipient's salary has no snapshot for. Records in a snapshotted month can't be deleted or reassigned
+- The dashboard is the only guard of who may call it: `PUT /ed-sales/{id}/recipient` is admin-only there
+
 #### Attendance System
 - Tracks daily attendance per employee
 - Configurable attendance types (e.g., present, sick leave, annual leave)

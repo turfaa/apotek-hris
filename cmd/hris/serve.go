@@ -34,7 +34,13 @@ var serveCmd = &cobra.Command{
 		}
 		defer db.Close()
 
-		srv := server.New(cfg.Server, cfg.Pharmacy, cfg.Journal, vmedisproxy.New(cfg.VmedisProxy), cfg.BankTransfer, db)
+		edSalesRate, err := cfg.EDSales.Rate()
+		if err != nil {
+			log.Fatalf("Invalid config: %v", err)
+		}
+
+		proxy := vmedisproxy.New(cfg.VmedisProxy)
+		srv := server.New(cfg.Server, cfg.Pharmacy, cfg.Journal, proxy, cfg.BankTransfer, server.EDSalesConfig{Rate: edSalesRate, SaleLines: proxy}, db)
 
 		// Handle graceful shutdown
 		done := make(chan os.Signal, 1)

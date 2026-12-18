@@ -9,6 +9,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/shopspring/decimal"
 	"github.com/turfaa/apotek-hris/internal/attendance"
+	"github.com/turfaa/apotek-hris/internal/edsale"
 	"github.com/turfaa/apotek-hris/internal/hris"
 	"github.com/turfaa/apotek-hris/internal/salary/payslip"
 	"github.com/turfaa/apotek-hris/pkg/timex"
@@ -38,6 +39,15 @@ type Service struct {
 	// bankTransfer configures the OCBC BI-FAST transfer file. Files are
 	// refused while it is not configured.
 	bankTransfer bifast.Config
+
+	// edSales gives the ED sales whose bonus is paid in a month. Nil leaves
+	// the ED sales bonus out.
+	edSales EDSales
+}
+
+// EDSales gives an employee's ED sales whose bonus is paid in a month.
+type EDSales interface {
+	EmployeeMonthRecords(ctx context.Context, employeeID int64, month timex.Month) ([]edsale.Record, error)
 }
 
 func NewService(
@@ -48,6 +58,7 @@ func NewService(
 	journal JournalConfig,
 	journalProxy JournalProxy,
 	bankTransfer bifast.Config,
+	edSales EDSales,
 ) *Service {
 	return &Service{
 		db:                NewDB(db),
@@ -57,6 +68,7 @@ func NewService(
 		journal:           journal,
 		journalProxy:      journalProxy,
 		bankTransfer:      bankTransfer,
+		edSales:           edSales,
 	}
 }
 
@@ -84,6 +96,7 @@ func (s *Service) GetSalary(ctx context.Context, employeeID int64, month timex.M
 		additionalComponents []AdditionalComponent
 		extraInfos           []ExtraInfo
 		quotas               []attendance.EmployeeAttendanceQuota
+		edSales              []edsale.Record
 	)
 
 	eg, gCtx := errgroup.WithContext(ctx)
@@ -158,6 +171,18 @@ func (s *Service) GetSalary(ctx context.Context, employeeID int64, month timex.M
 		return nil
 	})
 
+	if s.edSales != nil {
+		eg.Go(func() error {
+			var err error
+			edSales, err = s.edSales.EmployeeMonthRecords(gCtx, employeeID, month)
+			if err != nil {
+				return fmt.Errorf("get employee ED sales: %w", err)
+			}
+
+			return nil
+		})
+	}
+
 	if err := eg.Wait(); err != nil {
 		return Salary{}, fmt.Errorf("wait for get salary: %w", err)
 	}
@@ -182,6 +207,7 @@ func (s *Service) GetSalary(ctx context.Context, employeeID int64, month timex.M
 		employee,
 		attendanceSummary,
 		workLogs,
+		edSales,
 		staticComponents,
 		additionalComponents,
 		extraInfos,
@@ -192,6 +218,7 @@ func (s *Service) calculateSalary(
 	employee hris.Employee,
 	attendanceSummary attendance.EmployeeSummary,
 	workLogs []hris.WorkLog,
+	edSales []edsale.Record,
 	staticComponents []StaticComponent,
 	additionalComponents []AdditionalComponent,
 	extraInfos []ExtraInfo,
@@ -231,6 +258,8 @@ func (s *Service) calculateSalary(
 		Multiplier:  decimal.NewFromInt(1),
 	})
 
+	components = append(components, edSalesComponents(edSales)...)
+
 	for _, staticComponent := range staticComponents {
 		components = append(components, staticComponent.ToComponent())
 	}
@@ -243,6 +272,37 @@ func (s *Service) calculateSalary(
 		Components: components,
 		ExtraInfos: extraInfos,
 	}
+}
+
+// edSalesDescription is the description of the ED sales bonus component.
+// The dashboard links the component to the ED sales page by it.
+const edSalesDescription = "Bonus penjualan ED"
+
+// edSalesComponents returns the ED sales bonus: the sum of the sales' bases
+// times the bonus rate. Sales with different rates (the rate changed during
+// the month) get a component each. None without sales.
+func edSalesComponents(records []edsale.Record) []Component {
+	lines := edsale.BonusLines(records)
+
+	components := make([]Component, 0, len(lines))
+	for _, line := range lines {
+		if !line.Base.IsPositive() {
+			continue
+		}
+
+		description := edSalesDescription
+		if len(lines) > 1 {
+			description = fmt.Sprintf("%s (%s%%)", edSalesDescription, line.Rate.Mul(decimal.NewFromInt(100)).String())
+		}
+
+		components = append(components, Component{
+			Description: description,
+			Amount:      line.Base,
+			Multiplier:  line.Rate,
+		})
+	}
+
+	return components
 }
 
 // calculateHourlyOvertimeFee returns (shiftFee + 10.000) / 7.

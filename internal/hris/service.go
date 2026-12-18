@@ -11,7 +11,13 @@ import (
 	"github.com/jmoiron/sqlx"
 )
 
-var ErrWorkLogNotFound = errors.New("work log not found")
+var (
+	ErrWorkLogNotFound = errors.New("work log not found")
+
+	// ErrVmedisNameTaken is returned when a Vmedis salesman name or cashier
+	// username is already linked to another employee.
+	ErrVmedisNameTaken = errors.New("nama Sales atau username Kasir Vmedis ini sudah dipakai karyawan lain")
+)
 
 type Service struct {
 	db *DB

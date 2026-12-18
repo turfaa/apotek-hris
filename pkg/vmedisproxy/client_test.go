@@ -86,3 +86,37 @@ func TestFindJournalEntries(t *testing.T) {
 		t.Errorf("got %+v, %v", got, err)
 	}
 }
+
+func TestSaleLines(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Email") != "staff@example.com" {
+			t.Errorf("got X-Email %q", r.Header.Get("X-Email"))
+		}
+		switch r.URL.Path {
+		case "/api/v1/sales/units":
+			q := r.URL.Query()
+			if q.Get("q") != "PJ1" || q.Get("from") != "2026-12-01" || q.Get("until") != "2026-12-07" || q.Get("discounted") != "true" || q.Get("limit") != "50" {
+				t.Errorf("got query %v", q)
+			}
+		case "/api/v1/sales/units/lookup":
+			if got := r.URL.Query()["line"]; len(got) != 2 || got[0] != "1:PJ/1" || got[1] != "2:PJ2" {
+				t.Errorf("got lines %v", got)
+			}
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"lines":[{"invoiceNumber":"PJ/1","idInSale":1,"soldAt":"2026-12-03T10:00:00+07:00","salesman":"","cashier":"kasir1","drugCode":"A","drugName":"Obat A","batch":"B","amount":2.5,"unit":"Strip","unitPrice":12500,"discount":7500.5,"tuslah":0,"embalase":0,"total":23750}]}`))
+	}))
+	defer srv.Close()
+
+	c := New(Config{BaseURL: srv.URL + "/api"})
+	lines, err := c.SearchSaleLines(context.Background(), "staff@example.com", SearchSaleLinesRequest{Query: "PJ1", From: "2026-12-01", Until: "2026-12-07", DiscountedOnly: true, Limit: 50})
+	if err != nil || len(lines) != 1 || lines[0].Amount.String() != "2.5" || lines[0].Discount.String() != "7500.5" || lines[0].UnitPrice.String() != "12500" {
+		t.Fatalf("SearchSaleLines: %+v, %v", lines, err)
+	}
+
+	lines, err = c.LookupSaleLines(context.Background(), "staff@example.com", []SaleLineKey{{InvoiceNumber: "PJ/1", IDInSale: 1}, {InvoiceNumber: "PJ2", IDInSale: 2}})
+	if err != nil || len(lines) != 1 || lines[0].InvoiceNumber != "PJ/1" {
+		t.Fatalf("LookupSaleLines: %+v, %v", lines, err)
+	}
+}

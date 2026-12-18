@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/turfaa/go-date"
 )
@@ -76,4 +77,20 @@ func (m *Month) Scan(value any) error {
 	}
 
 	return m.UnmarshalJSON(bytes)
+}
+
+// AddMonths returns the month n months after m (before it when n is negative).
+func (m Month) AddMonths(n int) Month {
+	index := m.Year*12 + (m.Month - 1) + n
+	return Month{Year: index / 12, Month: index%12 + 1}
+}
+
+// Before reports whether m is before other.
+func (m Month) Before(other Month) bool {
+	return m.Year < other.Year || (m.Year == other.Year && m.Month < other.Month)
+}
+
+// MonthOf returns the month of t, in t's location.
+func MonthOf(t time.Time) Month {
+	return Month{Year: t.Year(), Month: int(t.Month())}
 }

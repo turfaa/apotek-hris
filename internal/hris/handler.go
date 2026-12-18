@@ -241,6 +241,8 @@ func httpServiceError(w http.ResponseWriter, err error) {
 		httpx.Error(w, err, http.StatusNotFound)
 	case errors.Is(err, ErrWorkLogNotFound):
 		httpx.Error(w, err, http.StatusNotFound)
+	case errors.Is(err, ErrVmedisNameTaken):
+		httpx.Error(w, ErrVmedisNameTaken, http.StatusConflict)
 	case errors.As(err, &validatorx.ValidationErrors{}):
 		httpx.Error(w, err, http.StatusBadRequest)
 	default:

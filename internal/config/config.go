@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 
+	"github.com/turfaa/apotek-hris/internal/edsale"
 	"github.com/turfaa/apotek-hris/internal/salary"
 	"github.com/turfaa/apotek-hris/internal/salary/payslip"
 	"github.com/turfaa/apotek-hris/pkg/database"
@@ -33,6 +34,9 @@ type Config struct {
 	// optional: HRIS starts without it, and the file is refused until it is
 	// set. Once set, it must be valid.
 	BankTransfer bifast.Config `mapstructure:"bank_transfer"`
+
+	// EDSales configures the bonus for near-expired (ED) sales.
+	EDSales edsale.Config `mapstructure:"ed_sales"`
 }
 
 // defaults are the values of the keys config files don't set.
@@ -43,6 +47,7 @@ var defaults = map[string]any{
 	"journal.accounts.employee_receivable": "171001", // Piutang Pegawai
 	"bank_transfer.purpose_code":           "03",     // BI-FAST purpose: Purchase
 	"database.log_level":                   "warn",   // pgx: only failed statements
+	"ed_sales.bonus_rate":                  "0.1",    // 10% of the discounted sale
 }
 
 func Load(configPaths ...string) (Config, error) {
@@ -65,6 +70,10 @@ func Load(configPaths ...string) (Config, error) {
 	}
 
 	if err := validatorx.Validate(cfg); err != nil {
+		return Config{}, fmt.Errorf("error validating config: %w", err)
+	}
+
+	if _, err := cfg.EDSales.Rate(); err != nil {
 		return Config{}, fmt.Errorf("error validating config: %w", err)
 	}
 

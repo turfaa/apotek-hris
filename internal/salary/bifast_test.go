@@ -95,7 +95,7 @@ func newBIFASTTestEnv(t *testing.T) *bifastTestEnv {
 
 	db := openJournalTestDB(t)
 	env := &bifastTestEnv{
-		service:   NewService(db, hris.NewService(db), nil, payslip.Letterhead{}, JournalConfig{}, nil, testBankTransfer),
+		service:   NewService(db, hris.NewService(db), nil, payslip.Letterhead{}, JournalConfig{}, nil, testBankTransfer, nil),
 		employees: map[string]int64{},
 	}
 
