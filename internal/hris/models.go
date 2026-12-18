@@ -75,7 +75,7 @@ type WorkLogUnit struct {
 
 type CreateWorkLogRequest struct {
 	EmployeeID  int64                      `json:"employeeID" validate:"required"`
-	PatientName string                     `json:"patientName" validate:"required"`
+	PatientName string                     `json:"patientName" validate:"required,max=100"`
 	Units       []CreateWorkLogUnitRequest `json:"units" validate:"min=1,dive"`
 }
 

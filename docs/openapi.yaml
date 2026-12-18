@@ -1998,6 +1998,7 @@ components:
           format: int64
         patientName:
           type: string
+          maxLength: 100
         units:
           type: array
           minItems: 1
