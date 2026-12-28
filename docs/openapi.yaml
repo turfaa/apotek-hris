@@ -51,6 +51,12 @@ paths:
       responses:
         '200':
           description: HTML documentation page
+          headers:
+            Cache-Control:
+              description: Cached for an hour.
+              schema:
+                type: string
+                example: 'public, max-age=3600, must-revalidate'
           content:
             text/html:
               schema:
@@ -65,6 +71,12 @@ paths:
       responses:
         '200':
           description: OpenAPI specification
+          headers:
+            Cache-Control:
+              description: Cached for five minutes.
+              schema:
+                type: string
+                example: 'public, max-age=300, must-revalidate'
           content:
             application/yaml:
               schema:
@@ -128,7 +140,7 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateEmployeeRequest'
       responses:
-        '201':
+        '200':
           description: Employee created successfully
           content:
             application/json:
@@ -270,7 +282,7 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateWorkTypeRequest'
       responses:
-        '201':
+        '200':
           description: Work type created successfully
           content:
             application/json:
@@ -388,7 +400,7 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateWorkLogRequest'
       responses:
-        '201':
+        '200':
           description: Work log created successfully
           content:
             application/json:
@@ -423,6 +435,12 @@ paths:
       responses:
         '200':
           description: Work log printout generated
+        '400':
+          description: Invalid ID, month or query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           description: Work log not found
           content:
@@ -443,6 +461,13 @@ paths:
       summary: Delete work log
       description: Soft delete a work log (sets deleted_at timestamp)
       parameters:
+        - name: X-Employee-ID
+          in: header
+          required: true
+          description: The employee deleting the log, recorded as its deleter.
+          schema:
+            type: integer
+            format: int64
         - name: workLogID
           in: path
           required: true
@@ -450,8 +475,18 @@ paths:
             type: integer
             format: int64
       responses:
-        '204':
+        '200':
           description: Work log deleted successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '400':
+          description: Invalid ID, month or query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           description: Work log not found
           content:
@@ -532,7 +567,7 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateAttendanceTypeRequest'
       responses:
-        '201':
+        '200':
           description: Attendance type created successfully
           content:
             application/json:
@@ -838,6 +873,12 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/StaticComponent'
+        '400':
+          description: Invalid ID, month or query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500':
           description: Internal server error
           content:
@@ -864,7 +905,7 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateStaticComponentRequest'
       responses:
-        '201':
+        '200':
           description: Static component created successfully
           content:
             application/json:
@@ -903,8 +944,18 @@ paths:
             type: integer
             format: int64
       responses:
-        '204':
+        '200':
           description: Static component deleted successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '400':
+          description: Invalid ID, month or query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           description: Static component not found
           content:
@@ -947,6 +998,12 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/AdditionalComponent'
+        '400':
+          description: Invalid ID, month or query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500':
           description: Internal server error
           content:
@@ -980,7 +1037,7 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateAdditionalComponentRequest'
       responses:
-        '201':
+        '200':
           description: Additional component created successfully
           content:
             application/json:
@@ -1026,8 +1083,18 @@ paths:
             type: integer
             format: int64
       responses:
-        '204':
+        '200':
           description: Additional component deleted successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '400':
+          description: Invalid ID, month or query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           description: Additional component not found
           content:
@@ -1114,6 +1181,12 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/ExtraInfo'
+        '400':
+          description: Invalid ID, month or query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500':
           description: Internal server error
           content:
@@ -1147,7 +1220,7 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateExtraInfoRequest'
       responses:
-        '201':
+        '200':
           description: Extra info created successfully
           content:
             application/json:
@@ -1193,8 +1266,18 @@ paths:
             type: integer
             format: int64
       responses:
-        '204':
+        '200':
           description: Extra info deleted successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '400':
+          description: Invalid ID, month or query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           description: Extra info not found
           content:
@@ -1275,6 +1358,12 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/Snapshot'
+        '400':
+          description: Invalid ID, month or query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500':
           description: Internal server error
           content:
@@ -1294,7 +1383,7 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateSnapshotRequest'
       responses:
-        '201':
+        '200':
           description: Snapshot created successfully
           content:
             application/json:
@@ -1333,6 +1422,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Snapshot'
+        '400':
+          description: Invalid ID, month or query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           description: Snapshot not found
           content:
@@ -1364,6 +1459,16 @@ paths:
       responses:
         '200':
           description: Snapshot deleted successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '400':
+          description: Invalid ID, month or query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           description: Snapshot not found, or already deleted
           content:
@@ -1418,6 +1523,12 @@ paths:
               schema:
                 type: string
                 format: binary
+        '400':
+          description: Invalid ID, month or query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           description: Snapshot not found
           content:
@@ -1477,10 +1588,22 @@ paths:
       responses:
         '200':
           description: The snapshot's journal
+          headers:
+            Cache-Control:
+              description: no-store, so the body is never cached.
+              schema:
+                type: string
+                example: no-store
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/SnapshotJournal'
+        '400':
+          description: Invalid ID, month or query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           description: Snapshot not found
           content:
@@ -1644,6 +1767,12 @@ paths:
       responses:
         '200':
           description: The preview
+          headers:
+            Cache-Control:
+              description: no-store, so the body is never cached.
+              schema:
+                type: string
+                example: no-store
           content:
             application/json:
               schema:
@@ -1765,6 +1894,12 @@ paths:
       responses:
         '200':
           description: Every bank account, ordered by employee ID
+          headers:
+            Cache-Control:
+              description: no-store, so the body is never cached.
+              schema:
+                type: string
+                example: no-store
           content:
             application/json:
               schema:
@@ -1793,10 +1928,22 @@ paths:
       responses:
         '200':
           description: The bank account
+          headers:
+            Cache-Control:
+              description: no-store, so the body is never cached.
+              schema:
+                type: string
+                example: no-store
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/BankAccount'
+        '400':
+          description: Invalid ID, month or query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           description: The employee has no bank account
           content:
@@ -1851,6 +1998,12 @@ paths:
                 properties:
                   message:
                     type: string
+        '400':
+          description: Invalid ID, month or query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           description: The employee has no bank account
           content:
@@ -2036,6 +2189,7 @@ paths:
       summary: Delete an ED sale
       description: Soft-deletes the record, storing who deleted it. Refused once its salary month has a snapshot.
       parameters:
+        - $ref: '#/components/parameters/XName'
         - $ref: '#/components/parameters/XEmail'
         - name: id
           in: path
@@ -2046,6 +2200,12 @@ paths:
       responses:
         '200':
           description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '400':
+          $ref: '#/components/responses/EDSaleError'
         '404':
           $ref: '#/components/responses/EDSaleError'
         '409':
@@ -2061,6 +2221,7 @@ paths:
         Refused once the current salary month has a snapshot. The dashboard
         allows it to admins only.
       parameters:
+        - $ref: '#/components/parameters/XName'
         - $ref: '#/components/parameters/XEmail'
         - name: id
           in: path
@@ -2263,14 +2424,23 @@ components:
                 format: int64
                 description: Only when the sale's salesman or cashier is linked to no employee
 
+    Message:
+      type: object
+      properties:
+        message:
+          type: string
+          example: successfully deleted the work log
+      required:
+        - message
+
     Error:
       type: object
       properties:
-        error:
+        message:
           type: string
           description: Error message
       required:
-        - error
+        - message
 
     Employee:
       type: object
@@ -2867,11 +3037,8 @@ components:
 
     BulkCreateAdditionalComponentRequest:
       type: object
+      description: The month is the path's.
       properties:
-        month:
-          type: string
-          pattern: '^\d{4}-\d{2}$'
-          example: '2024-12'
         employeeIDs:
           type: array
           items:
@@ -2897,7 +3064,6 @@ components:
             - amount
             - multiplier
       required:
-        - month
         - employeeIDs
         - component
 
