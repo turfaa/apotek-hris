@@ -1746,7 +1746,8 @@ paths:
       description: |
         Lists every employee with a snapshot in the month (only `employeeID`
         when it is set), with the amount the file would pay them (the
-        snapshot's `salary.total`, net after utang) and their bank account.
+        snapshot's `salary.total`, net after utang), their bank account and
+        the email address OCBC will notify.
         Employees with more than one snapshot are listed in `duplicates`
         instead of `rows`; no file can be made while there are any.
         Rows are ordered by employee name.
@@ -1814,7 +1815,9 @@ paths:
         at OCBC (NISPIDJA, or SYONIDJ1 OCBC UUS). It is dated today
         (Asia/Jakarta). Every line is 7709 ASCII characters, CRLF-terminated. The CustomerRef is `GJ<YYYYMM>-<employeeID>` with
         OCBC's DoubleCheck_CustRefNo on, so OCBC refuses the same salary
-        twice. The selection is checked again here, whatever the preview
+        twice. OCBC is asked to notify each employee that has an email
+        address (`/salary/employee-emails`) as the beneficiary; the sender's
+        notification address is not changed by it. The selection is checked again here, whatever the preview
         said. Each download is logged with `X-Email`, the month, the count
         and the total (no account details).
       parameters:
@@ -2006,6 +2009,106 @@ paths:
                 $ref: '#/components/schemas/Error'
         '404':
           description: The employee has no bank account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/salary/employee-emails/{employeeID}:
+    parameters:
+      - name: employeeID
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    get:
+      tags:
+        - Salary
+      summary: Get an employee's email address
+      description: |
+        Personal data: served only under `/salary` (ADMIN), never under
+        `/employees`.
+      responses:
+        '200':
+          description: The email address
+          headers:
+            Cache-Control:
+              description: no-store, so the body is never cached.
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmployeeEmail'
+        '400':
+          description: Invalid ID, month or query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The employee has no email address
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      tags:
+        - Salary
+      summary: Set an employee's email address
+      description: |
+        Creates or replaces the address OCBC notifies of the employee's
+        salary transfer (`POST /salary/snapshots/bifast.txt`). It is trimmed,
+        and must be a valid address of at most 100 characters.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PutEmployeeEmailRequest'
+      responses:
+        '200':
+          description: The saved email address
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmployeeEmail'
+        '400':
+          description: Invalid email address
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The employee does not exist
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags:
+        - Salary
+      summary: Remove an employee's email address
+      responses:
+        '200':
+          description: Removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+        '400':
+          description: Invalid ID, month or query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The employee has no email address
           content:
             application/json:
               schema:
@@ -3288,7 +3391,7 @@ components:
 
     BIFASTRow:
       type: object
-      required: [employeeID, snapshotID, employeeName, amount, bankBIC, bankName, accountNumber, accountName, eligible, reason]
+      required: [employeeID, snapshotID, employeeName, amount, bankBIC, bankName, accountNumber, accountName, email, eligible, reason]
       properties:
         employeeID:
           type: integer
@@ -3312,6 +3415,9 @@ components:
           type: string
         accountName:
           type: string
+        email:
+          type: string
+          description: The address OCBC notifies of the transfer; empty when the employee has none.
         eligible:
           type: boolean
         reason:
@@ -3389,6 +3495,32 @@ components:
         accountName:
           type: string
           maxLength: 100
+
+    EmployeeEmail:
+      type: object
+      required: [employeeID, email, createdAt, updatedAt]
+      properties:
+        employeeID:
+          type: integer
+          format: int64
+        email:
+          type: string
+          example: karyawan@example.com
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    PutEmployeeEmailRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          maxLength: 100
+          example: karyawan@example.com
 
     BIFASTParticipant:
       type: object

@@ -59,8 +59,11 @@ type BIFASTRow struct {
 	BankName      string          `json:"bankName"`
 	AccountNumber string          `json:"accountNumber"`
 	AccountName   string          `json:"accountName"`
-	Eligible      bool            `json:"eligible"`
-	Reason        *string         `json:"reason"`
+	// Email is the address OCBC notifies of the transfer, empty when the
+	// employee has none.
+	Email    string  `json:"email"`
+	Eligible bool    `json:"eligible"`
+	Reason   *string `json:"reason"`
 }
 
 // RenderBIFASTRequest asks for the transfer file of some employees' salaries
@@ -112,7 +115,8 @@ type bifastMonth struct {
 }
 
 // loadBIFASTMonth gathers a month's snapshots, of one employee when
-// employeeID is set, with their employees' names and bank accounts.
+// employeeID is set, with their employees' names, bank accounts and
+// e-mail addresses.
 func (s *Service) loadBIFASTMonth(ctx context.Context, month timex.Month, employeeID *int64) (bifastMonth, error) {
 	snapshots, err := s.db.GetSnapshots(ctx, GetSnapshotsRequest{EmployeeID: employeeID, Month: &month})
 	if err != nil {
@@ -146,6 +150,15 @@ func (s *Service) loadBIFASTMonth(ctx context.Context, month timex.Month, employ
 		accountOf[account.EmployeeID] = account
 	}
 
+	emails, err := s.db.GetEmployeeEmails(ctx, ids)
+	if err != nil {
+		return bifastMonth{}, fmt.Errorf("get employee emails: %w", err)
+	}
+	emailOf := make(map[int64]string, len(emails))
+	for _, email := range emails {
+		emailOf[email.EmployeeID] = email.Email
+	}
+
 	m := bifastMonth{
 		duplicates: []BIFASTDuplicate{},
 		rows:       []BIFASTRow{},
@@ -165,6 +178,7 @@ func (s *Service) loadBIFASTMonth(ctx context.Context, month timex.Month, employ
 			SnapshotID:   snapshot.ID,
 			EmployeeName: names[id],
 			Amount:       snapshot.Salary.Total(),
+			Email:        emailOf[id],
 		}
 
 		account, hasAccount := accountOf[id]
@@ -280,6 +294,7 @@ func (s *Service) RenderBIFAST(ctx context.Context, req RenderBIFASTRequest, now
 			AccountName:   row.AccountName,
 			Amount:        row.Amount,
 			Remarks:       bifastRemarks(req.Month.Year, req.Month.Month),
+			NotifyEmail:   row.Email,
 		})
 		total = total.Add(row.Amount)
 	}
