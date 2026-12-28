@@ -115,8 +115,7 @@ type bifastMonth struct {
 }
 
 // loadBIFASTMonth gathers a month's snapshots, of one employee when
-// employeeID is set, with their employees' names, bank accounts and
-// e-mail addresses.
+// employeeID is set, with their employees and bank accounts.
 func (s *Service) loadBIFASTMonth(ctx context.Context, month timex.Month, employeeID *int64) (bifastMonth, error) {
 	snapshots, err := s.db.GetSnapshots(ctx, GetSnapshotsRequest{EmployeeID: employeeID, Month: &month})
 	if err != nil {
@@ -126,7 +125,7 @@ func (s *Service) loadBIFASTMonth(ctx context.Context, month timex.Month, employ
 		return bifastMonth{}, ErrNoSnapshots
 	}
 
-	names, err := s.employeeNames(ctx, snapshots)
+	employees, err := s.snapshotEmployees(ctx, snapshots)
 	if err != nil {
 		return bifastMonth{}, err
 	}
@@ -150,15 +149,6 @@ func (s *Service) loadBIFASTMonth(ctx context.Context, month timex.Month, employ
 		accountOf[account.EmployeeID] = account
 	}
 
-	emails, err := s.db.GetEmployeeEmails(ctx, ids)
-	if err != nil {
-		return bifastMonth{}, fmt.Errorf("get employee emails: %w", err)
-	}
-	emailOf := make(map[int64]string, len(emails))
-	for _, email := range emails {
-		emailOf[email.EmployeeID] = email.Email
-	}
-
 	m := bifastMonth{
 		duplicates: []BIFASTDuplicate{},
 		rows:       []BIFASTRow{},
@@ -168,7 +158,7 @@ func (s *Service) loadBIFASTMonth(ctx context.Context, month timex.Month, employ
 	for id, group := range byEmployee {
 		m.counts[id] = len(group)
 		if len(group) > 1 {
-			m.duplicates = append(m.duplicates, BIFASTDuplicate{EmployeeID: id, EmployeeName: names[id], Count: len(group)})
+			m.duplicates = append(m.duplicates, BIFASTDuplicate{EmployeeID: id, EmployeeName: employees[id].Name, Count: len(group)})
 			continue
 		}
 
@@ -176,9 +166,11 @@ func (s *Service) loadBIFASTMonth(ctx context.Context, month timex.Month, employ
 		row := BIFASTRow{
 			EmployeeID:   id,
 			SnapshotID:   snapshot.ID,
-			EmployeeName: names[id],
+			EmployeeName: employees[id].Name,
 			Amount:       snapshot.Salary.Total(),
-			Email:        emailOf[id],
+		}
+		if email := employees[id].Email; email != nil {
+			row.Email = *email
 		}
 
 		account, hasAccount := accountOf[id]

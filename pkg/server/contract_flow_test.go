@@ -189,15 +189,40 @@ func TestWritesFollowSpec(t *testing.T) {
 	day := month + "-15"
 
 	// Employees.
-	newEmployee := map[string]any{"name": "Contoh Karyawan " + suffix, "shiftFee": "12500", "showInAttendances": true, "isActive": true}
+	newEmployee := map[string]any{"name": "Contoh Karyawan " + suffix, "shiftFee": "12500", "showInAttendances": true, "isActive": true,
+		"email": "karyawan.contoh@example.com"}
 	emp := id(t, c.do("POST", "/api/v1/employees", newEmployee, nil, 200))
 	empPath := strconv.FormatInt(emp, 10)
 	readBack(t, "new employee", newEmployee, obj(t, c.do("GET", "/api/v1/employees/"+empPath, nil, nil, 200)))
-	update := map[string]any{"name": "Contoh Karyawan Baru " + suffix, "shiftFee": "13500", "showInAttendances": false, "isActive": true,
+	update := map[string]any{"name": "Contoh Karyawan Baru " + suffix, "shiftFee": "13500", "showInAttendances": false, "isActive": true, "email": "karyawan.baru@example.com",
 		"vmedisSalesmanName": "Sales " + suffix, "vmedisCashierUsername": "kasir" + suffix}
 	c.do("PUT", "/api/v1/employees/"+empPath, update, nil, 200)
 	readBack(t, "updated employee", update, obj(t, c.do("GET", "/api/v1/employees/"+empPath, nil, nil, 200)))
 	find(t, c.do("GET", "/api/v1/employees", nil, nil, 200), "id", emp)
+
+	// An update without the email keeps it, an empty one removes it, and an
+	// invalid one is refused.
+	putEmail := func(email any, want int) {
+		body := map[string]any{"name": update["name"], "shiftFee": update["shiftFee"]}
+		if email != nil {
+			body["email"] = email
+		}
+		c.do("PUT", "/api/v1/employees/"+empPath, body, nil, want)
+	}
+	getEmail := func() any { return obj(t, c.do("GET", "/api/v1/employees/"+empPath, nil, nil, 200))["email"] }
+	putEmail(nil, 200)
+	putEmail("bukan email", 400)
+	if got := getEmail(); got != update["email"] {
+		t.Errorf("email = %v, want it kept", got)
+	}
+	putEmail("\t spasi@example.com ", 200)
+	if got := getEmail(); got != "spasi@example.com" {
+		t.Errorf("email = %v, want it trimmed", got)
+	}
+	putEmail("", 200)
+	if got := getEmail(); got != nil {
+		t.Errorf("email = %v, want null", got)
+	}
 
 	// Work types and logs.
 	workType := map[string]any{"name": "Cek Contoh " + suffix, "outcomeUnit": "kali", "multiplier": "2.5", "notes": "Catatan contoh"}
@@ -283,18 +308,6 @@ func TestWritesFollowSpec(t *testing.T) {
 	find(t, c.do("GET", "/api/v1/salary/bank-accounts", nil, nil, 200), "employeeID", emp)
 	c.do("DELETE", "/api/v1/salary/bank-accounts/"+empPath, nil, nil, 200)
 	c.do("GET", "/api/v1/salary/bank-accounts/"+empPath, nil, nil, 404)
-
-	// E-mail addresses.
-	email := map[string]any{"email": "karyawan.contoh@example.com"}
-	c.do("PUT", "/api/v1/salary/employee-emails/"+empPath, email, nil, 200)
-	readBack(t, "email", email, obj(t, c.do("GET", "/api/v1/salary/employee-emails/"+empPath, nil, nil, 200)))
-	// STAFF can read employees, so their addresses must not be there.
-	if _, ok := obj(t, c.do("GET", "/api/v1/employees/"+empPath, nil, nil, 200))["email"]; ok {
-		t.Error("/employees returns the email")
-	}
-	c.do("PUT", "/api/v1/salary/employee-emails/"+empPath, map[string]any{"email": "bukan email"}, nil, 400)
-	c.do("DELETE", "/api/v1/salary/employee-emails/"+empPath, nil, nil, 200)
-	c.do("GET", "/api/v1/salary/employee-emails/"+empPath, nil, nil, 404)
 
 	// Deletes.
 	c.do("DELETE", fmt.Sprintf("/api/v1/salary/%s/extra-infos/%d", month+"/"+empPath, ei), nil, nil, 200)

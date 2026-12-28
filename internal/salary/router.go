@@ -40,10 +40,5 @@ func (h *Handler) registerSalaryRoutes(r chi.Router) {
 	r.Put(`/bank-accounts/{employeeID:^\d+}`, h.PutBankAccount)
 	r.Delete(`/bank-accounts/{employeeID:^\d+}`, h.DeleteBankAccount)
 
-	// E-mail addresses are ADMIN-only too, for the same reason.
-	r.Get(`/employee-emails/{employeeID:^\d+}`, h.GetEmployeeEmail)
-	r.Put(`/employee-emails/{employeeID:^\d+}`, h.PutEmployeeEmail)
-	r.Delete(`/employee-emails/{employeeID:^\d+}`, h.DeleteEmployeeEmail)
-
 	r.Get(`/bifast/participants`, h.GetBIFASTParticipants)
 }

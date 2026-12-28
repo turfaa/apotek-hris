@@ -29,7 +29,7 @@ type Queryer interface {
 const uniqueViolation = "23505"
 
 // employeeColumns are the columns of an Employee.
-const employeeColumns = `id, name, shift_fee, show_in_attendances, is_active, vmedis_salesman_name, vmedis_cashier_username, created_at, updated_at`
+const employeeColumns = `id, name, shift_fee, show_in_attendances, is_active, email, vmedis_salesman_name, vmedis_cashier_username, created_at, updated_at`
 
 func New(db *sqlx.DB) *DB {
 	return &DB{db: db}
@@ -93,8 +93,8 @@ func (d *DB) GetEmployee(ctx context.Context, id int64) (Employee, error) {
 
 func (d *DB) CreateEmployee(ctx context.Context, request CreateEmployeeRequest) (Employee, error) {
 	query := `
-	INSERT INTO employees (name, shift_fee, show_in_attendances, is_active)
-	VALUES (?, ?, ?, ?)
+	INSERT INTO employees (name, shift_fee, show_in_attendances, is_active, email)
+	VALUES (?, ?, ?, ?, NULLIF(?::text, ''))
 	RETURNING ` + employeeColumns
 	query = d.db.Rebind(query)
 
@@ -108,7 +108,7 @@ func (d *DB) CreateEmployee(ctx context.Context, request CreateEmployeeRequest) 
 		isActive = *request.IsActive
 	}
 
-	args := []any{request.Name, request.ShiftFee, showInAttendances, isActive}
+	args := []any{request.Name, request.ShiftFee, showInAttendances, isActive, request.Email}
 
 	var employee Employee
 	if err := d.db.GetContext(ctx, &employee, query, args...); err != nil {
@@ -122,6 +122,7 @@ func (d *DB) UpdateEmployee(ctx context.Context, id int64, request UpdateEmploye
 	query := `
 	UPDATE employees
 	SET name = ?, shift_fee = ?, show_in_attendances = COALESCE(?, show_in_attendances), is_active = COALESCE(?, is_active),
+		email = CASE WHEN ?::boolean THEN NULLIF(?::text, '') ELSE email END,
 		vmedis_salesman_name = CASE WHEN ?::boolean THEN NULLIF(TRIM(?::text), '') ELSE vmedis_salesman_name END,
 		vmedis_cashier_username = CASE WHEN ?::boolean THEN NULLIF(TRIM(?::text), '') ELSE vmedis_cashier_username END,
 		updated_at = CURRENT_TIMESTAMP
@@ -130,6 +131,7 @@ func (d *DB) UpdateEmployee(ctx context.Context, id int64, request UpdateEmploye
 	query = d.db.Rebind(query)
 	args := []any{
 		request.Name, request.ShiftFee, request.ShowInAttendances, request.IsActive,
+		request.Email != nil, request.Email,
 		request.VmedisSalesmanName != nil, request.VmedisSalesmanName,
 		request.VmedisCashierUsername != nil, request.VmedisCashierUsername,
 		id,

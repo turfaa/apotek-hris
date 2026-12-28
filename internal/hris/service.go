@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/turfaa/apotek-hris/pkg/validatorx"
 
 	"github.com/jmoiron/sqlx"
+	bifast "github.com/turfaa/ocbc-bifast-generator"
 )
 
 var (
@@ -54,10 +56,34 @@ func (s *Service) GetEmployeesByIDs(ctx context.Context, ids []int64) ([]Employe
 	return employees, nil
 }
 
+// ErrInvalidEmail is returned for an e-mail address that is not valid.
+var ErrInvalidEmail = errors.New("alamat email tidak valid")
+
+// normalizeEmail trims an address, unless it is nil, and checks it, unless it
+// is empty. It uses the rule of OCBC's transfer file, so that a saved address
+// can never make a month's file fail.
+func normalizeEmail(email *string) (*string, error) {
+	if email == nil {
+		return nil, nil
+	}
+
+	address := strings.TrimSpace(*email)
+	if address != "" && !bifast.ValidEmail(address) {
+		return nil, ErrInvalidEmail
+	}
+
+	return &address, nil
+}
+
 func (s *Service) CreateEmployee(ctx context.Context, request CreateEmployeeRequest) (Employee, error) {
 	if err := validatorx.Validate(request); err != nil {
 		return Employee{}, fmt.Errorf("invalid request: %w", err)
 	}
+	email, err := normalizeEmail(request.Email)
+	if err != nil {
+		return Employee{}, err
+	}
+	request.Email = email
 
 	employee, err := s.db.CreateEmployee(ctx, request)
 	if err != nil {
@@ -71,6 +97,11 @@ func (s *Service) UpdateEmployee(ctx context.Context, employeeID int64, request 
 	if err := validatorx.Validate(request); err != nil {
 		return Employee{}, fmt.Errorf("invalid request: %w", err)
 	}
+	email, err := normalizeEmail(request.Email)
+	if err != nil {
+		return Employee{}, err
+	}
+	request.Email = email
 
 	employee, err := s.db.UpdateEmployee(ctx, employeeID, request)
 	if err != nil {

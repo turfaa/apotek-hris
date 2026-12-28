@@ -13,6 +13,10 @@ type Employee struct {
 	ShowInAttendances bool            `db:"show_in_attendances" json:"showInAttendances"`
 	IsActive          bool            `db:"is_active" json:"isActive"`
 
+	// Email is where OCBC notifies the employee of their salary transfer. Nil
+	// when they have none.
+	Email *string `db:"email" json:"email"`
+
 	// VmedisSalesmanName and VmedisCashierUsername are the employee's names
 	// in Vmedis sales: the salesman's full name and the cashier's username.
 	// ED sale bonuses go to the employee they name. Nil when not linked.
@@ -32,6 +36,9 @@ type CreateEmployeeRequest struct {
 
 	// IsActive will be true if not provided.
 	IsActive *bool `json:"isActive"`
+
+	// Email is optional; an empty (or blank) string is the same as none.
+	Email *string `json:"email" validate:"omitnil,max=100"`
 }
 
 type UpdateEmployeeRequest struct {
@@ -43,6 +50,10 @@ type UpdateEmployeeRequest struct {
 
 	// IsActive keeps its current value if not provided.
 	IsActive *bool `json:"isActive"`
+
+	// Email keeps its current value if not provided; an empty (or blank)
+	// string removes it.
+	Email *string `json:"email" validate:"omitnil,max=100"`
 
 	// VmedisSalesmanName and VmedisCashierUsername keep their current values
 	// if not provided; an empty (or blank) string unlinks.

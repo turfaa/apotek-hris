@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/turfaa/apotek-hris/internal/hris"
 	"github.com/turfaa/apotek-hris/internal/salary/payslip"
 	"github.com/turfaa/apotek-hris/pkg/timex"
 )
@@ -143,6 +144,22 @@ func (s *Service) employeeName(ctx context.Context, employeeID int64) (string, e
 // employeeNames returns the names of the snapshots' employees by id, with
 // "Karyawan #id" for those that no longer exist.
 func (s *Service) employeeNames(ctx context.Context, snapshots []Snapshot) (map[int64]string, error) {
+	employees, err := s.snapshotEmployees(ctx, snapshots)
+	if err != nil {
+		return nil, err
+	}
+
+	names := make(map[int64]string, len(employees))
+	for id, employee := range employees {
+		names[id] = employee.Name
+	}
+
+	return names, nil
+}
+
+// snapshotEmployees returns the snapshots' employees by id. Those that no
+// longer exist have only their id and the name "Karyawan #id".
+func (s *Service) snapshotEmployees(ctx context.Context, snapshots []Snapshot) (map[int64]hris.Employee, error) {
 	var ids []int64
 	for _, snapshot := range snapshots {
 		if !slices.Contains(ids, snapshot.EmployeeID) {
@@ -150,20 +167,20 @@ func (s *Service) employeeNames(ctx context.Context, snapshots []Snapshot) (map[
 		}
 	}
 
-	employees, err := s.hrisService.GetEmployeesByIDs(ctx, ids)
+	found, err := s.hrisService.GetEmployeesByIDs(ctx, ids)
 	if err != nil {
 		return nil, fmt.Errorf("get employees: %w", err)
 	}
 
-	names := make(map[int64]string, len(ids))
+	employees := make(map[int64]hris.Employee, len(ids))
 	for _, id := range ids {
-		names[id] = unknownEmployeeName(id)
+		employees[id] = hris.Employee{ID: id, Name: unknownEmployeeName(id)}
 	}
-	for _, employee := range employees {
-		names[employee.ID] = employee.Name
+	for _, employee := range found {
+		employees[employee.ID] = employee
 	}
 
-	return names, nil
+	return employees, nil
 }
 
 func unknownEmployeeName(id int64) string {

@@ -323,3 +323,59 @@ func TestBIFASTRenderOCBCAccountIsInternalTransfer(t *testing.T) {
 		}
 	}
 }
+
+// An employee's address goes in their own line, as the beneficiary's; the
+// sender's stays the configured one, and a line without one asks for none.
+func TestBIFASTRenderNotifiesEmployees(t *testing.T) {
+	const sender = "payroll@example.com"
+	env := newBIFASTTestEnv(t)
+	env.service.bankTransfer.NotifySenderEmail = sender
+	ctx := context.Background()
+	now := time.Date(2026, 11, 28, 20, 0, 0, 0, time.UTC)
+
+	banks := map[string]string{"A": "BSMDIDJA", "B": "CENAIDJA", "C": bifast.OCBCBIC}
+	emails := map[string]string{"A": "Ani.A@example.com", "B": "", "C": "citra@example.com"}
+	keys := []string{"A", "B", "C"}
+	var ids []int64
+	for _, key := range keys {
+		env.snapshot(t, key, 1_000_000)
+		env.account(t, key, banks[key])
+		ids = append(ids, env.employees[key])
+		if emails[key] != "" {
+			if _, err := env.service.hrisService.UpdateEmployee(ctx, env.employees[key], hris.UpdateEmployeeRequest{
+				Name: key + " Karyawan " + t.Name(), ShiftFee: decimal.NewFromInt(1), Email: new(emails[key]),
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	preview, err := env.service.PreviewBIFAST(ctx, env.month, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := env.service.RenderBIFAST(ctx, RenderBIFASTRequest{Month: env.month, EmployeeIDs: ids}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(file.Content), "\r\n"), "\r\n")
+	if len(preview.Rows) != 3 || len(lines) != 3 {
+		t.Fatalf("%d rows, %d lines, want 3", len(preview.Rows), len(lines))
+	}
+
+	for i, key := range keys {
+		if got := preview.Rows[i].Email; got != emails[key] {
+			t.Errorf("%s: preview email = %q, want %q", key, got, emails[key])
+		}
+		if got := strings.TrimRight(lines[i][1292:1401], " "); got != "1111EMAIL"+sender {
+			t.Errorf("%s: sender notification = %q", key, got)
+		}
+		want := "0"
+		if emails[key] != "" {
+			want = "1EMAIL" + emails[key]
+		}
+		if got := strings.TrimRight(lines[i][1401:1507], " "); got != want {
+			t.Errorf("%s: beneficiary notification = %q, want %q", key, got, want)
+		}
+	}
+}
