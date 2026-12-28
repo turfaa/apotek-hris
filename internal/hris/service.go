@@ -111,6 +111,16 @@ func (s *Service) GetWorkLogsBetween(ctx context.Context, startDate time.Time, e
 	return workLogs, nil
 }
 
+// ListWorkLogs returns the work logs matching filter and how many match.
+func (s *Service) ListWorkLogs(ctx context.Context, filter WorkLogFilter) ([]WorkLog, int, error) {
+	workLogs, total, err := s.db.ListWorkLogs(ctx, filter)
+	if err != nil {
+		return []WorkLog{}, 0, fmt.Errorf("list work logs from db: %w", err)
+	}
+
+	return workLogs, total, nil
+}
+
 func (s *Service) GetEmployeeWorkLogsBetween(ctx context.Context, employeeID int64, startDate time.Time, endDate time.Time) ([]WorkLog, error) {
 	workLogs, err := s.db.GetEmployeeWorkLogsBetween(ctx, employeeID, startDate, endDate)
 	if err != nil {

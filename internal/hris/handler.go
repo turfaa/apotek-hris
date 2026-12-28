@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -17,6 +18,7 @@ import (
 
 const (
 	headerEmployeeID = "X-Employee-ID"
+	headerTotalCount = "X-Total-Count"
 )
 
 var (
@@ -138,13 +140,68 @@ func (h *Handler) GetWorkLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	workLogs, err := h.service.GetWorkLogsBetween(r.Context(), from, to)
+	filter := WorkLogFilter{From: from, To: to}
+	if filter.EmployeeID, err = parseOptionalInt64Query(r, "employeeID"); err != nil {
+		httpx.Error(w, err, http.StatusBadRequest)
+		return
+	}
+	if filter.Page, err = parseWorkLogPage(r); err != nil {
+		httpx.Error(w, err, http.StatusBadRequest)
+		return
+	}
+
+	workLogs, total, err := h.service.ListWorkLogs(r.Context(), filter)
 	if err != nil {
 		httpServiceError(w, err)
 		return
 	}
 
+	// The body stays a bare array, as callers without paging expect, so a
+	// paged list sends its total in a header.
+	if filter.Page != nil {
+		w.Header().Set(headerTotalCount, strconv.Itoa(total))
+	}
 	httpx.Ok(w, workLogs)
+}
+
+// parseWorkLogPage returns the page asked for by the page and pageSize query
+// parameters, or nil when neither is set.
+func parseWorkLogPage(r *http.Request) (*PageRequest, error) {
+	query := r.URL.Query()
+	pageStr, sizeStr := query.Get("page"), query.Get("pageSize")
+	if pageStr == "" && sizeStr == "" {
+		return nil, nil
+	}
+
+	page := PageRequest{Number: 1, Size: DefaultWorkLogPageSize}
+	if pageStr != "" {
+		n, err := strconv.Atoi(pageStr)
+		if err != nil || n < 1 {
+			return nil, fmt.Errorf("page must be a positive integer, got %q", pageStr)
+		}
+		page.Number = n
+	}
+	if sizeStr != "" {
+		n, err := strconv.Atoi(sizeStr)
+		if err != nil || n < 1 || n > MaxWorkLogPageSize {
+			return nil, fmt.Errorf("pageSize must be an integer from 1 to %d, got %q", MaxWorkLogPageSize, sizeStr)
+		}
+		page.Size = n
+	}
+	return &page, nil
+}
+
+func parseOptionalInt64Query(r *http.Request, name string) (*int64, error) {
+	str := r.URL.Query().Get(name)
+	if str == "" {
+		return nil, nil
+	}
+
+	n, err := strconv.ParseInt(str, 10, 64)
+	if err != nil {
+		return nil, fmt.Errorf("%s must be an integer, got %q", name, str)
+	}
+	return &n, nil
 }
 
 func (h *Handler) CreateWorkLog(w http.ResponseWriter, r *http.Request) {

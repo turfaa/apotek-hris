@@ -179,55 +179,33 @@ func (d *DB) CreateLeaveBalanceChange(ctx context.Context, employeeID int64, cha
 }
 
 func (d *DB) GetWorkLogsBetween(ctx context.Context, startDate time.Time, endDate time.Time) ([]WorkLog, error) {
-	if startDate.After(endDate) {
-		startDate, endDate = endDate, startDate
-	}
-
-	query := `
-	SELECT 
-		wl.id, wl.patient_name, wl.created_at, wl.deleted_at, wl.deleted_by,
-		e.id AS "employee.id",
-		e.name AS "employee.name",
-		e.shift_fee AS "employee.shift_fee",
-		e.created_at AS "employee.created_at",
-		e.updated_at AS "employee.updated_at"
-	FROM work_logs wl
-	JOIN employees e ON wl.employee_id = e.id
-	WHERE wl.deleted_at IS NULL
-	AND wl.created_at BETWEEN ? AND ?`
-	query = d.db.Rebind(query)
-	args := []any{startDate, endDate}
-
-	var workLogs []WorkLog
-	if err := d.db.SelectContext(ctx, &workLogs, query, args...); err != nil {
-		return []WorkLog{}, fmt.Errorf("select context from db: %w", err)
-	}
-
-	if len(workLogs) == 0 {
-		return nil, nil
-	}
-
-	workLogIDs := make([]int64, len(workLogs))
-	for i, workLog := range workLogs {
-		workLogIDs[i] = workLog.ID
-	}
-
-	workLogUnitsByWorkLogID, err := d.GetWorkLogUnitsByWorkLogIDs(ctx, workLogIDs)
-	if err != nil {
-		return []WorkLog{}, fmt.Errorf("get work log units by work log ids: %w", err)
-	}
-
-	for i, workLog := range workLogs {
-		workLog.Units = workLogUnitsByWorkLogID[workLog.ID]
-		workLogs[i] = workLog
-	}
-
-	return workLogs, nil
+	workLogs, _, err := d.ListWorkLogs(ctx, WorkLogFilter{From: startDate, To: endDate})
+	return workLogs, err
 }
 
 func (d *DB) GetEmployeeWorkLogsBetween(ctx context.Context, employeeID int64, startDate time.Time, endDate time.Time) ([]WorkLog, error) {
+	workLogs, _, err := d.ListWorkLogs(ctx, WorkLogFilter{From: startDate, To: endDate, EmployeeID: &employeeID})
+	return workLogs, err
+}
+
+// ListWorkLogs returns the work logs matching filter. When filter.Page is set,
+// it returns that page, newest first, and the number of matching work logs;
+// otherwise it returns every match in the database's order and a total of
+// len(workLogs).
+func (d *DB) ListWorkLogs(ctx context.Context, filter WorkLogFilter) ([]WorkLog, int, error) {
+	startDate, endDate := filter.From, filter.To
 	if startDate.After(endDate) {
 		startDate, endDate = endDate, startDate
+	}
+
+	where := `
+	WHERE wl.deleted_at IS NULL
+	AND wl.created_at BETWEEN ? AND ?`
+	args := []any{startDate, endDate}
+	if filter.EmployeeID != nil {
+		where += `
+	AND wl.employee_id = ?`
+		args = append(args, *filter.EmployeeID)
 	}
 
 	query := `
@@ -239,20 +217,34 @@ func (d *DB) GetEmployeeWorkLogsBetween(ctx context.Context, employeeID int64, s
 		e.created_at AS "employee.created_at",
 		e.updated_at AS "employee.updated_at"
 	FROM work_logs wl
-	JOIN employees e ON wl.employee_id = e.id
-	WHERE wl.deleted_at IS NULL
-	AND wl.employee_id = ?
-	AND wl.created_at BETWEEN ? AND ?`
+	JOIN employees e ON wl.employee_id = e.id` + where
+	selectArgs := args
+	if filter.Page != nil {
+		query += `
+	ORDER BY wl.created_at DESC, wl.id DESC
+	LIMIT ? OFFSET ?`
+		selectArgs = append(append([]any{}, args...), filter.Page.Size, filter.Page.Offset())
+	}
 	query = d.db.Rebind(query)
-	args := []any{employeeID, startDate, endDate}
 
 	var workLogs []WorkLog
-	if err := d.db.SelectContext(ctx, &workLogs, query, args...); err != nil {
-		return []WorkLog{}, fmt.Errorf("select context from db: %w", err)
+	if err := d.db.SelectContext(ctx, &workLogs, query, selectArgs...); err != nil {
+		return []WorkLog{}, 0, fmt.Errorf("select context from db: %w", err)
+	}
+
+	total := len(workLogs)
+	if filter.Page != nil {
+		countQuery := d.db.Rebind(`
+	SELECT COUNT(*)
+	FROM work_logs wl
+	JOIN employees e ON wl.employee_id = e.id` + where)
+		if err := d.db.GetContext(ctx, &total, countQuery, args...); err != nil {
+			return []WorkLog{}, 0, fmt.Errorf("count work logs: %w", err)
+		}
 	}
 
 	if len(workLogs) == 0 {
-		return nil, nil
+		return nil, total, nil
 	}
 
 	workLogIDs := make([]int64, len(workLogs))
@@ -262,7 +254,7 @@ func (d *DB) GetEmployeeWorkLogsBetween(ctx context.Context, employeeID int64, s
 
 	workLogUnitsByWorkLogID, err := d.GetWorkLogUnitsByWorkLogIDs(ctx, workLogIDs)
 	if err != nil {
-		return []WorkLog{}, fmt.Errorf("get work log units by work log ids: %w", err)
+		return []WorkLog{}, 0, fmt.Errorf("get work log units by work log ids: %w", err)
 	}
 
 	for i, workLog := range workLogs {
@@ -270,7 +262,7 @@ func (d *DB) GetEmployeeWorkLogsBetween(ctx context.Context, employeeID int64, s
 		workLogs[i] = workLog
 	}
 
-	return workLogs, nil
+	return workLogs, total, nil
 }
 
 func (d *DB) GetWorkLog(ctx context.Context, id int64) (WorkLog, error) {

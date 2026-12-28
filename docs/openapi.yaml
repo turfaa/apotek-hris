@@ -294,16 +294,81 @@ paths:
       tags:
         - Work Logs
       summary: List work logs
-      description: Get a list of work logs with optional filtering
+      description: |
+        Get the work logs created in a period, optionally of one employee.
+
+        The period is `from` to `to` (whole days), or the single day `date`,
+        or today when neither is given; `from` without `to` runs until the end of today.
+
+        Without `page` or `pageSize` every match is returned, in no particular order.
+        With either, one page is returned, newest first, and the number of matches is
+        sent in the `X-Total-Count` header. The body is a bare array either way.
+      parameters:
+        - name: date
+          in: query
+          required: false
+          description: A single day (YYYY-MM-DD). Ignored when `from` is set.
+          schema:
+            type: string
+            format: date
+        - name: from
+          in: query
+          required: false
+          description: First day of the period (YYYY-MM-DD).
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          description: Last day of the period (YYYY-MM-DD), used with `from`. Defaults to today.
+          schema:
+            type: string
+            format: date
+        - name: employeeID
+          in: query
+          required: false
+          description: Only this employee's work logs.
+          schema:
+            type: integer
+            format: int64
+        - name: page
+          in: query
+          required: false
+          description: 1-based page number. Setting it pages the list.
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          description: Work logs per page. Setting it pages the list.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
       responses:
         '200':
           description: Successful response
+          headers:
+            X-Total-Count:
+              description: Number of matching work logs. Sent only for a paged list.
+              schema:
+                type: integer
           content:
             application/json:
               schema:
                 type: array
                 items:
                   $ref: '#/components/schemas/WorkLog'
+        '400':
+          description: Invalid date, employeeID, page or pageSize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500':
           description: Internal server error
           content:

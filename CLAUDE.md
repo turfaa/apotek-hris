@@ -174,6 +174,7 @@ Salary snapshots can be created to preserve historical salary data as JSON in th
 - Each unit has a WorkType with a multiplier for salary calculation
 - Soft delete support: deleted_at and deleted_by fields
 - Can generate patient-facing work log printouts
+- `GET /work-logs` filters by period (`date` or `from`/`to`) and `employeeID`; `page`/`pageSize` (default 50, max 200) page it newest first, with the total in `X-Total-Count`, since the body stays a bare array. Without them it returns every match, as the dashboard expects
 
 #### ED Sales (`internal/edsale`, `/api/v1/ed-sales`)
 - Staff record near-expired (ED) drugs sold, usually at a discount (candidates are discounted lines unless `discounted=false`); the seller gets `ed_sales.bonus_rate` (default 0.1) of the base, `unit_price x amount - discount`, as a "Bonus penjualan ED" salary component

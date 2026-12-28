@@ -94,3 +94,29 @@ type CreateWorkLogUnitRequest struct {
 	WorkTypeID  int64  `json:"workTypeID" validate:"required"`
 	WorkOutcome string `json:"workOutcome" validate:"required"`
 }
+
+// Page sizes of a paged work log list.
+const (
+	DefaultWorkLogPageSize = 50
+	MaxWorkLogPageSize     = 200
+)
+
+// WorkLogFilter selects work logs created between From and To, optionally of
+// one employee and one page.
+type WorkLogFilter struct {
+	From       time.Time
+	To         time.Time
+	EmployeeID *int64
+	// Page is nil for an unpaged list, which returns every match.
+	Page *PageRequest
+}
+
+// PageRequest is a 1-based page of Size rows.
+type PageRequest struct {
+	Number int
+	Size   int
+}
+
+func (p PageRequest) Offset() int {
+	return (p.Number - 1) * p.Size
+}
