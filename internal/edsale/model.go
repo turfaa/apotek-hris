@@ -190,9 +190,11 @@ type EmployeeLockedMonths struct {
 	Months     []timex.Month `json:"months"`
 }
 
-// CandidatesResponse is the result of a candidate search.
+// CandidatesResponse is the result of a candidate search. Total is how many
+// lines match, which can be more than Lines holds.
 type CandidatesResponse struct {
 	Rate         decimal.Decimal        `json:"rate"`
+	Total        int                    `json:"total"`
 	Lines        []Candidate            `json:"lines"`
 	LockedMonths []EmployeeLockedMonths `json:"lockedMonths"`
 }

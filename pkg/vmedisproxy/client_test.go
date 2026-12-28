@@ -95,7 +95,7 @@ func TestSaleLines(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/v1/sales/units":
 			q := r.URL.Query()
-			if q.Get("q") != "PJ1" || q.Get("from") != "2026-12-01" || q.Get("until") != "2026-12-07" || q.Get("discounted") != "true" || q.Get("limit") != "50" {
+			if q.Get("q") != "PJ1" || q.Get("from") != "2026-12-01" || q.Get("until") != "2026-12-07" || q.Get("discounted") != "true" || q.Get("limit") != "50" || q.Get("offset") != "100" {
 				t.Errorf("got query %v", q)
 			}
 		case "/api/v1/sales/units/lookup":
@@ -105,13 +105,13 @@ func TestSaleLines(t *testing.T) {
 		default:
 			t.Errorf("unexpected path %s", r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`{"lines":[{"invoiceNumber":"PJ/1","idInSale":1,"soldAt":"2026-12-03T10:00:00+07:00","salesman":"","cashier":"kasir1","drugCode":"A","drugName":"Obat A","batch":"B","amount":2.5,"unit":"Strip","unitPrice":12500,"discount":7500.5,"tuslah":0,"embalase":0,"total":23750}]}`))
+		_, _ = w.Write([]byte(`{"lines":[{"invoiceNumber":"PJ/1","idInSale":1,"soldAt":"2026-12-03T10:00:00+07:00","salesman":"","cashier":"kasir1","drugCode":"A","drugName":"Obat A","batch":"B","amount":2.5,"unit":"Strip","unitPrice":12500,"discount":7500.5,"tuslah":0,"embalase":0,"total":23750}],"total":101}`))
 	}))
 	defer srv.Close()
 
 	c := New(Config{BaseURL: srv.URL + "/api"})
-	lines, err := c.SearchSaleLines(context.Background(), "staff@example.com", SearchSaleLinesRequest{Query: "PJ1", From: "2026-12-01", Until: "2026-12-07", DiscountedOnly: true, Limit: 50})
-	if err != nil || len(lines) != 1 || lines[0].Amount.String() != "2.5" || lines[0].Discount.String() != "7500.5" || lines[0].UnitPrice.String() != "12500" {
+	lines, total, err := c.SearchSaleLines(context.Background(), "staff@example.com", SearchSaleLinesRequest{Query: "PJ1", From: "2026-12-01", Until: "2026-12-07", DiscountedOnly: true, Limit: 50, Offset: 100})
+	if err != nil || total != 101 || len(lines) != 1 || lines[0].Amount.String() != "2.5" || lines[0].Discount.String() != "7500.5" || lines[0].UnitPrice.String() != "12500" {
 		t.Fatalf("SearchSaleLines: %+v, %v", lines, err)
 	}
 

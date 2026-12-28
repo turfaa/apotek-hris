@@ -69,7 +69,7 @@ func (h *Handler) GetMonth(w http.ResponseWriter, r *http.Request) {
 	httpx.Ok(w, report)
 }
 
-// SearchCandidates answers GET /ed-sales/candidates?q=&from=&until=[&discounted=false].
+// SearchCandidates answers GET /ed-sales/candidates?q=&from=&until=[&discounted=false][&limit=&offset=].
 // Only discounted lines unless discounted is false.
 func (h *Handler) SearchCandidates(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -88,7 +88,27 @@ func (h *Handler) SearchCandidates(w http.ResponseWriter, r *http.Request) {
 		discountedOnly = v
 	}
 
-	res, err := h.service.SearchCandidates(r.Context(), r.Header.Get(headerEmail), strings.TrimSpace(q.Get("q")), q.Get("from"), q.Get("until"), discountedOnly)
+	limit := candidateDefaultLimit
+	if raw := q.Get("limit"); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 1 || v > candidateMaxLimit {
+			writeError(w, badRequest("invalid_request", "limit must be 1 to "+strconv.Itoa(candidateMaxLimit)))
+			return
+		}
+		limit = v
+	}
+
+	offset := 0
+	if raw := q.Get("offset"); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 0 {
+			writeError(w, badRequest("invalid_request", "offset must be 0 or more"))
+			return
+		}
+		offset = v
+	}
+
+	res, err := h.service.SearchCandidates(r.Context(), r.Header.Get(headerEmail), strings.TrimSpace(q.Get("q")), q.Get("from"), q.Get("until"), discountedOnly, limit, offset)
 	if err != nil {
 		writeError(w, err)
 		return

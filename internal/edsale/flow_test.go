@@ -82,7 +82,7 @@ type fakeProxy struct {
 	lines []vmedisproxy.SaleLine
 }
 
-func (p *fakeProxy) SearchSaleLines(_ context.Context, _ string, req vmedisproxy.SearchSaleLinesRequest) ([]vmedisproxy.SaleLine, error) {
+func (p *fakeProxy) SearchSaleLines(_ context.Context, _ string, req vmedisproxy.SearchSaleLinesRequest) ([]vmedisproxy.SaleLine, int, error) {
 	var found []vmedisproxy.SaleLine
 	for _, l := range p.lines {
 		if req.DiscountedOnly && !l.Discount.IsPositive() {
@@ -93,7 +93,8 @@ func (p *fakeProxy) SearchSaleLines(_ context.Context, _ string, req vmedisproxy
 		}
 		found = append(found, l)
 	}
-	return found, nil
+	start := min(req.Offset, len(found))
+	return found[start:min(start+req.Limit, len(found))], len(found), nil
 }
 
 func (p *fakeProxy) LookupSaleLines(_ context.Context, _ string, keys []vmedisproxy.SaleLineKey) ([]vmedisproxy.SaleLine, error) {

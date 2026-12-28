@@ -19,12 +19,16 @@ import (
 	"github.com/turfaa/apotek-hris/pkg/vmedisproxy"
 )
 
-// candidateLimit is the most sale lines one candidate search returns.
-const candidateLimit = 50
+const (
+	// candidateDefaultLimit and candidateMaxLimit bound the sale lines one
+	// candidate search returns. The maximum is vmedis-proxy-api's.
+	candidateDefaultLimit = 50
+	candidateMaxLimit     = 200
+)
 
 // SaleLines reads Vmedis sale lines through vmedis-proxy-api.
 type SaleLines interface {
-	SearchSaleLines(ctx context.Context, email string, req vmedisproxy.SearchSaleLinesRequest) ([]vmedisproxy.SaleLine, error)
+	SearchSaleLines(ctx context.Context, email string, req vmedisproxy.SearchSaleLinesRequest) ([]vmedisproxy.SaleLine, int, error)
 	LookupSaleLines(ctx context.Context, email string, keys []vmedisproxy.SaleLineKey) ([]vmedisproxy.SaleLine, error)
 	GetSalesAccounts(ctx context.Context, email string) (vmedisproxy.SalesAccounts, error)
 }
@@ -208,20 +212,22 @@ func (s *Service) decorate(r *Record, locked map[int64]map[timex.Month]bool) {
 // SearchCandidates returns the sale lines sold from `from` to `until`
 // (YYYY-MM-DD) that match query, only the discounted ones when
 // discountedOnly, with the recipient their bonus would go to, whether they
-// are already recorded and the month they would be paid in.
-func (s *Service) SearchCandidates(ctx context.Context, email, query, from, until string, discountedOnly bool) (CandidatesResponse, error) {
-	lines, err := s.saleLines.SearchSaleLines(ctx, email, vmedisproxy.SearchSaleLinesRequest{
+// are already recorded and the month they would be paid in. It returns at most
+// limit lines after skipping offset, and how many match in all.
+func (s *Service) SearchCandidates(ctx context.Context, email, query, from, until string, discountedOnly bool, limit, offset int) (CandidatesResponse, error) {
+	lines, total, err := s.saleLines.SearchSaleLines(ctx, email, vmedisproxy.SearchSaleLinesRequest{
 		Query:          query,
 		From:           from,
 		Until:          until,
 		DiscountedOnly: discountedOnly,
-		Limit:          candidateLimit,
+		Limit:          limit,
+		Offset:         offset,
 	})
 	if err != nil {
 		return CandidatesResponse{}, proxyError(err)
 	}
 
-	res := CandidatesResponse{Rate: s.rate, Lines: []Candidate{}, LockedMonths: []EmployeeLockedMonths{}}
+	res := CandidatesResponse{Rate: s.rate, Total: total, Lines: []Candidate{}, LockedMonths: []EmployeeLockedMonths{}}
 	if len(lines) == 0 {
 		return res, nil
 	}

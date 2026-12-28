@@ -187,12 +187,15 @@ type SearchSaleLinesRequest struct {
 	From           string
 	Until          string
 	DiscountedOnly bool
-	Limit          int
+	// Limit is the most lines to return, after skipping Offset of them.
+	Limit  int
+	Offset int
 }
 
-// SearchSaleLines returns the matching sale lines, most recent first. email is
-// the X-Email the proxy authorises (as admin or staff).
-func (c *Client) SearchSaleLines(ctx context.Context, email string, req SearchSaleLinesRequest) ([]SaleLine, error) {
+// SearchSaleLines returns the matching sale lines, most recent first, and how
+// many match in all. email is the X-Email the proxy authorises (as admin or
+// staff).
+func (c *Client) SearchSaleLines(ctx context.Context, email string, req SearchSaleLinesRequest) ([]SaleLine, int, error) {
 	query := url.Values{
 		"q":          {req.Query},
 		"from":       {req.From},
@@ -202,15 +205,19 @@ func (c *Client) SearchSaleLines(ctx context.Context, email string, req SearchSa
 	if req.Limit > 0 {
 		query.Set("limit", strconv.Itoa(req.Limit))
 	}
+	if req.Offset > 0 {
+		query.Set("offset", strconv.Itoa(req.Offset))
+	}
 
 	var res struct {
 		Lines []SaleLine `json:"lines"`
+		Total int        `json:"total"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/v1/sales/units", query, map[string]string{"X-Email": email}, nil, &res); err != nil {
-		return nil, fmt.Errorf("search sale lines: %w", err)
+		return nil, 0, fmt.Errorf("search sale lines: %w", err)
 	}
 
-	return res.Lines, nil
+	return res.Lines, res.Total, nil
 }
 
 // LookupSaleLines returns the sale lines with the given keys that exist (at
