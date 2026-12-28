@@ -22,6 +22,8 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/shopspring/decimal"
 
+	"github.com/turfaa/apotek-hris/docs"
+	"github.com/turfaa/apotek-hris/internal/apicontract"
 	"github.com/turfaa/apotek-hris/internal/attendance"
 	"github.com/turfaa/apotek-hris/internal/edsale"
 	"github.com/turfaa/apotek-hris/internal/hris"
@@ -116,7 +118,7 @@ func (p *fakeProxy) GetSalesAccounts(context.Context, string) (vmedisproxy.Sales
 type flowEnv struct {
 	t        *testing.T
 	db       *sqlx.DB
-	router   chi.Router
+	router   http.Handler
 	hris     *hris.Service
 	salary   *salary.Service
 	suffix   string
@@ -161,7 +163,11 @@ func newFlowEnv(t *testing.T) *flowEnv {
 
 	router := chi.NewRouter()
 	edsale.NewHandler(service).RegisterRoutes(router)
-	env.router = router
+	spec, err := apicontract.LoadSpec(docs.OpenAPISpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.router = apicontract.NewChecker(t, spec, "/api/v1").Wrap(router)
 
 	return env
 }

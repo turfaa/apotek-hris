@@ -22,6 +22,8 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/shopspring/decimal"
 
+	"github.com/turfaa/apotek-hris/docs"
+	"github.com/turfaa/apotek-hris/internal/apicontract"
 	"github.com/turfaa/apotek-hris/pkg/database"
 )
 
@@ -172,8 +174,13 @@ func TestGetWorkLogsFilters(t *testing.T) {
 		t.Fatalf("DeleteWorkLog: %v", err)
 	}
 
-	router := chi.NewRouter()
-	NewHandler(service).RegisterRoutes(router)
+	mux := chi.NewRouter()
+	NewHandler(service).RegisterRoutes(mux)
+	spec, err := apicontract.LoadSpec(docs.OpenAPISpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := apicontract.NewChecker(t, spec, "/api/v1").Wrap(mux)
 	get := func(t *testing.T, query string) ([]WorkLog, http.Header) {
 		t.Helper()
 		rec := httptest.NewRecorder()

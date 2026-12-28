@@ -59,18 +59,23 @@ func New(config Config, letterhead payslip.Letterhead, journal salary.JournalCon
 }
 
 func (s *Server) Start() error {
-	r := chi.NewRouter()
-	s.setupMiddleware(r)
-	s.setupRoutes(r)
-
 	s.server = &http.Server{
 		Addr:         fmt.Sprintf("%s:%d", s.config.Host, s.config.Port),
-		Handler:      telemetry.HTTPHandler(r),
+		Handler:      telemetry.HTTPHandler(s.Router()),
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 15 * time.Second,
 	}
 
 	return s.server.ListenAndServe()
+}
+
+// Router returns every route with the server's middleware. The contract test
+// walks it to check docs/openapi.yaml.
+func (s *Server) Router() *chi.Mux {
+	r := chi.NewRouter()
+	s.setupMiddleware(r)
+	s.setupRoutes(r)
+	return r
 }
 
 func (s *Server) Shutdown(ctx context.Context) error {

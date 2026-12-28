@@ -226,7 +226,17 @@ Salary snapshots can be created to preserve historical salary data as JSON in th
 3. Implement business logic in `service.go`
 4. Add HTTP handlers in `handler.go`
 5. Register routes in `router.go` using Chi's route groups
-6. **Update `docs/openapi.yaml`** with the new endpoint specifications and schemas
+6. **Update `docs/openapi.yaml`** with the new endpoint specifications and schemas. `go test ./pkg/server` fails until it matches the handler (see below)
+
+### The spec check (`internal/apicontract`)
+
+apotek-mcp and the dashboard are built against `docs/openapi.yaml`, so it must say what the handlers really do. Two tests in `pkg/server` check it, and CI runs both:
+
+- `TestSpecMatchesHandlers` reads the handlers' code with type information. For every route of the real router it finds the path, query and header parameters read (`chi.URLParam`, `r.URL.Query().Get`, `r.Header.Get`, following helpers that are passed the request), the type the body is decoded into, the statuses and bodies written through `httpx`, and the response headers set. It compares them with the spec **in both directions**: a field, parameter, header or status the handler uses that the spec doesn't name fails, and so does one the spec names that the handler never reads or writes. Types, nullability and `validate:"required"` are compared too. JSON names follow `encoding/json/v2` (case-sensitive, embedded structs inlined, a type's own `MarshalJSON` read from its `json.Marshal(...)` call).
+  - Statuses written by a shared error helper (`httpServiceError`, `journalError`, `writeError`) may be left out of the spec; a status written in the handler itself may not. A status taken from a struct field (`edsale.Error.Status`) can be any value that field is ever given.
+  - Anything the analysis can't follow (a non-constant parameter name, an `any` body) fails with its file and line: make it a constant, or extend the analyzer.
+  - `TestSpecCheckCatchesOldErrors` puts past spec errors back and expects the check to fail.
+- `TestWritesFollowSpec` (needs `HRIS_TEST_POSTGRES_URL`) drives the write endpoints apotek-mcp uses through the real router with every field the spec names, and reads each record back, so a field the handler decodes but ignores fails. `apicontract.Checker` checks each request and response there (and in the ED sales and work log flow tests) against the spec, with no undeclared field.
 
 ### When Creating Migrations
 
