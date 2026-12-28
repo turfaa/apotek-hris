@@ -3498,7 +3498,7 @@ components:
 
     EmployeeEmail:
       type: object
-      required: [employeeID, email, createdAt, updatedAt]
+      required: [employeeID, email]
       properties:
         employeeID:
           type: integer
@@ -3506,12 +3506,6 @@ components:
         email:
           type: string
           example: karyawan@example.com
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
 
     PutEmployeeEmailRequest:
       type: object

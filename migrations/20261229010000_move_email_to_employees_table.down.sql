@@ -1,0 +1,11 @@
+CREATE TABLE IF NOT EXISTS employee_emails (
+    employee_id BIGINT PRIMARY KEY REFERENCES employees(id) ON DELETE CASCADE,
+    email VARCHAR(100) NOT NULL CHECK (email <> ''),
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+INSERT INTO employee_emails (employee_id, email)
+SELECT id, email FROM employees WHERE email IS NOT NULL;
+
+ALTER TABLE employees DROP COLUMN IF EXISTS email;

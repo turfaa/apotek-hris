@@ -3,23 +3,19 @@ package salary
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"strings"
-	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	bifast "github.com/turfaa/ocbc-bifast-generator"
 )
 
-// EmployeeEmail is an employee's e-mail address, which OCBC notifies of their
-// salary transfer. Like BankAccount it is personal data: it is only served
-// under /v1/salary (ADMIN), and never logged.
+// EmployeeEmail is an employee's e-mail address (employees.email), which OCBC
+// notifies of their salary transfer. Like BankAccount it is personal data: it
+// is only served under /v1/salary (ADMIN), never by /v1/employees, which STAFF
+// can read, and never logged.
 type EmployeeEmail struct {
-	EmployeeID int64     `db:"employee_id" json:"employeeID"`
-	Email      string    `db:"email" json:"email"`
-	CreatedAt  time.Time `db:"created_at" json:"createdAt"`
-	UpdatedAt  time.Time `db:"updated_at" json:"updatedAt"`
+	EmployeeID int64  `db:"id" json:"employeeID"`
+	Email      string `db:"email" json:"email"`
 }
 
 // PutEmployeeEmailRequest sets an employee's e-mail address.
@@ -39,7 +35,7 @@ func (d *DB) GetEmployeeEmails(ctx context.Context, ids []int64) ([]EmployeeEmai
 		return emails, nil
 	}
 
-	query := d.db.Rebind(`SELECT employee_id, email, created_at, updated_at FROM employee_emails WHERE employee_id = ANY(?) ORDER BY employee_id`)
+	query := d.db.Rebind(`SELECT id, email FROM employees WHERE id = ANY(?) AND email IS NOT NULL ORDER BY id`)
 	if err := d.db.SelectContext(ctx, &emails, query, ids); err != nil {
 		return nil, fmt.Errorf("d.db.SelectContext: %w", err)
 	}
@@ -49,7 +45,7 @@ func (d *DB) GetEmployeeEmails(ctx context.Context, ids []int64) ([]EmployeeEmai
 
 // GetEmployeeEmail returns an employee's e-mail address, or sql.ErrNoRows.
 func (d *DB) GetEmployeeEmail(ctx context.Context, employeeID int64) (EmployeeEmail, error) {
-	query := d.db.Rebind(`SELECT employee_id, email, created_at, updated_at FROM employee_emails WHERE employee_id = ?`)
+	query := d.db.Rebind(`SELECT id, email FROM employees WHERE id = ? AND email IS NOT NULL`)
 
 	var email EmployeeEmail
 	if err := d.db.GetContext(ctx, &email, query, employeeID); err != nil {
@@ -59,33 +55,25 @@ func (d *DB) GetEmployeeEmail(ctx context.Context, employeeID int64) (EmployeeEm
 	return email, nil
 }
 
-// UpsertEmployeeEmail sets an employee's e-mail address. It returns
+// SetEmployeeEmail sets an employee's e-mail address. It returns
 // sql.ErrNoRows when the employee does not exist.
-func (d *DB) UpsertEmployeeEmail(ctx context.Context, employeeID int64, address string) (EmployeeEmail, error) {
-	query := d.db.Rebind(`
-		INSERT INTO employee_emails (employee_id, email)
-		VALUES (?, ?)
-		ON CONFLICT (employee_id) DO UPDATE SET
-			email = EXCLUDED.email,
-			updated_at = CURRENT_TIMESTAMP
-		RETURNING employee_id, email, created_at, updated_at
-	`)
+func (d *DB) SetEmployeeEmail(ctx context.Context, employeeID int64, address string) (EmployeeEmail, error) {
+	query := d.db.Rebind(`UPDATE employees SET email = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? RETURNING id, email`)
 
 	var email EmployeeEmail
-	if err := d.db.GetContext(ctx, &email, query, employeeID, address); err != nil {
-		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23503" { // foreign_key_violation
-			return EmployeeEmail{}, fmt.Errorf("employee %d: %w", employeeID, sql.ErrNoRows)
-		}
+	if err := d.db.GetContext(ctx, &email, query, address, employeeID); err != nil {
 		return EmployeeEmail{}, fmt.Errorf("d.db.GetContext: %w", err)
 	}
 
 	return email, nil
 }
 
-// DeleteEmployeeEmail removes an employee's e-mail address. It returns
+// ClearEmployeeEmail removes an employee's e-mail address. It returns
 // sql.ErrNoRows when there is none.
-func (d *DB) DeleteEmployeeEmail(ctx context.Context, employeeID int64) error {
-	res, err := d.db.ExecContext(ctx, d.db.Rebind(`DELETE FROM employee_emails WHERE employee_id = ?`), employeeID)
+func (d *DB) ClearEmployeeEmail(ctx context.Context, employeeID int64) error {
+	query := d.db.Rebind(`UPDATE employees SET email = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND email IS NOT NULL`)
+
+	res, err := d.db.ExecContext(ctx, query, employeeID)
 	if err != nil {
 		return fmt.Errorf("d.db.ExecContext: %w", err)
 	}
@@ -120,9 +108,9 @@ func (s *Service) PutEmployeeEmail(ctx context.Context, employeeID int64, r PutE
 		return EmployeeEmail{}, ErrInvalidEmployeeEmail
 	}
 
-	email, err := s.db.UpsertEmployeeEmail(ctx, employeeID, address)
+	email, err := s.db.SetEmployeeEmail(ctx, employeeID, address)
 	if err != nil {
-		return EmployeeEmail{}, fmt.Errorf("upsert email of employee %d: %w", employeeID, err)
+		return EmployeeEmail{}, fmt.Errorf("set email of employee %d: %w", employeeID, err)
 	}
 
 	return email, nil
@@ -131,7 +119,7 @@ func (s *Service) PutEmployeeEmail(ctx context.Context, employeeID int64, r PutE
 // DeleteEmployeeEmail removes an employee's e-mail address, or returns
 // sql.ErrNoRows when there is none.
 func (s *Service) DeleteEmployeeEmail(ctx context.Context, employeeID int64) error {
-	if err := s.db.DeleteEmployeeEmail(ctx, employeeID); err != nil {
+	if err := s.db.ClearEmployeeEmail(ctx, employeeID); err != nil {
 		return fmt.Errorf("delete email of employee %d: %w", employeeID, err)
 	}
 
