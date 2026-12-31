@@ -82,10 +82,17 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	return s.server.Shutdown(ctx)
 }
 
+// DashboardOrigins are the only origins whose pages may read HRIS responses
+// in a browser.
+var DashboardOrigins = []string{"https://auliafarma.co.id"}
+
 func (s *Server) setupMiddleware(r *chi.Mux) {
-	// Basic CORS setup to allow all origins
+	// Browsers may only read responses on behalf of the dashboard. The
+	// dashboard itself calls HRIS from its server, which sends no Origin, so
+	// this only stops other web pages that can reach HRIS's address (for
+	// example on the home network) from reading it with the user's browser.
 	r.Use(cors.Handler(cors.Options{
-		AllowedOrigins:   []string{"*"},
+		AllowedOrigins:   DashboardOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"*"},
 		ExposedHeaders:   []string{"Link", telemetry.TraceIDHeader},
