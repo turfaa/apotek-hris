@@ -1296,8 +1296,17 @@ paths:
       tags:
         - Salary
       summary: Calculate employee salary
-      description: Calculate the total salary for an employee in a specific month, including static, additional, and dynamic components
+      description: |
+        Calculate the total salary for an employee in a specific month, including static, additional, and dynamic components.
+        The ED sales bonus is paid on each sale's base less what was returned of it, checked with
+        vmedis-proxy-api as X-Email. When that check fails, the last checked values are used and an extra
+        info titled "Bonus penjualan ED" says so.
       parameters:
+        - name: X-Email
+          in: header
+          description: The logged-in user's email, as whom the ED sales' returns are checked with vmedis-proxy-api.
+          schema:
+            type: string
         - name: month
           in: path
           required: true
@@ -1375,7 +1384,16 @@ paths:
       tags:
         - Salary
       summary: Create salary snapshot
-      description: Create a snapshot of an employee's salary for a specific month to preserve historical data
+      description: |
+        Create a snapshot of an employee's salary for a specific month to preserve historical data.
+        Refused with 502 (code returns_unchecked) when the employee has ED sales that month whose returns
+        can't be checked with vmedis-proxy-api as X-Email, so a bonus is never frozen on unchecked data.
+      parameters:
+        - name: X-Email
+          in: header
+          description: The logged-in user's email, as whom the ED sales' returns are checked with vmedis-proxy-api.
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -2038,8 +2056,16 @@ paths:
       tags:
         - ED Sales
       summary: List a month's ED sales
-      description: The live ED sales whose bonus is paid in the month (their salary month), with a recap per employee.
+      description: |
+        The live ED sales whose bonus is paid in the month (their salary month), with a recap per employee.
+        Their returns are checked with vmedis-proxy-api as X-Email first; when that fails, returnsUnchecked
+        is set and the last checked values are shown.
       parameters:
+        - name: X-Email
+          in: header
+          description: The logged-in user's email, as whom the ED sales' returns are checked with vmedis-proxy-api.
+          schema:
+            type: string
         - name: month
           in: query
           required: true
@@ -2317,9 +2343,19 @@ components:
         unit: {type: string}
         unitPrice: {type: string}
         discount: {type: string, description: Rupiah}
-        base: {type: string, description: unitPrice x amount - discount}
+        base: {type: string, description: 'unitPrice x amount - discount, as recorded'}
         bonusRate: {type: string}
-        bonus: {type: string, description: base x bonusRate, unrounded}
+        returnedAmount: {type: string, description: 'How much of the line was returned, in its unit, as last checked with vmedis-proxy-api'}
+        returnedBase: {type: string, description: 'What was returned of the base: the returned lines'' quantity x price - discount'}
+        effectiveBase: {type: string, description: 'What the bonus is paid on: base - returnedBase, never below 0'}
+        returnsCheckedAt: {type: [string, 'null'], format: date-time, description: When the returns were last checked; null if never}
+        returnedAfterSnapshot:
+          type: boolean
+          description: |
+            More of the line was returned after its salary month was
+            snapshotted. It changes nothing paid: returnedAmount and
+            returnedBase keep their values from before the snapshot.
+        bonus: {type: string, description: effectiveBase x bonusRate, unrounded}
         vmedisSalesman: {type: string}
         vmedisCashier: {type: string}
         createdByEmail: {type: string}
@@ -2349,7 +2385,7 @@ components:
                   id: {type: integer, format: int64}
                   name: {type: string}
               lines: {type: integer}
-              base: {type: string}
+              base: {type: string, description: The records' bases after returns}
               bonus: {type: string, description: As paid in salary, rounded up per rate}
               snapshotted: {type: boolean}
         total:
@@ -2360,6 +2396,11 @@ components:
         snapshottedEmployeeIds:
           type: array
           items: {type: integer, format: int64}
+        returnsUnchecked:
+          type: boolean
+          description: |
+            The returns couldn't be checked with vmedis-proxy-api just now,
+            so the records show the last checked values.
 
     EDSaleCandidates:
       type: object
@@ -2388,6 +2429,8 @@ components:
               bonus: {type: string}
               salesman: {type: string}
               cashier: {type: string}
+              returnedAmount: {type: [string, 'null'], description: How much of the line was returned so far; null when unknown}
+              fullyReturned: {type: boolean, description: All of the line came back. It can't be recorded.}
               recipient:
                 type: [object, 'null']
                 properties:

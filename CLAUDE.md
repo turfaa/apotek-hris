@@ -182,6 +182,7 @@ Salary snapshots can be created to preserve historical salary data as JSON in th
 - The recipient is the employee whose `vmedis_salesman_name` is the sale's salesman, or, without one, whose `vmedis_cashier_username` is its cashier (case-insensitive, unique per employee); otherwise the user picks one (`manual`)
 - Each record has a `salary_month`: the sale's month, or the first later month the recipient's salary has no snapshot for. Records in a snapshotted month can't be deleted or reassigned
 - The dashboard is the only guard of who may call it: `PUT /ed-sales/{id}/recipient` is admin-only there
+- Returns (Retur Penjualan, Release 2): the bonus is paid on `base - returned_base` (never below 0); `base` stays as recorded. The returns of a month's records are checked with the proxy's line lookup (`returnedAmount`/`returnedTotal`, as `X-Email`, 100 lines a call) whenever the month list (`GET /ed-sales`), a salary (`GET /salary/{month}/{employeeID}`) or a snapshot is read or made. If the proxy can't be asked, the list sets `returnsUnchecked`, the salary adds an extra info "Bonus penjualan ED", and `POST /salary/snapshots` is refused (502, `returns_unchecked`). A record whose salary month has a snapshot keeps its returned values and only gets `returned_after_snapshot`: paid salary never changes. A fully returned line can't be recorded (`fully_returned`)
 
 #### Attendance System
 - Tracks daily attendance per employee

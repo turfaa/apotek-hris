@@ -79,9 +79,11 @@ func openTestDB(t *testing.T) *sqlx.DB {
 	return testDB
 }
 
-// fakeProxy serves sale lines like vmedis-proxy-api.
+// fakeProxy serves sale lines like vmedis-proxy-api. With down set, the
+// lookup fails.
 type fakeProxy struct {
 	lines []vmedisproxy.SaleLine
+	down  bool
 }
 
 func (p *fakeProxy) SearchSaleLines(_ context.Context, _ string, req vmedisproxy.SearchSaleLinesRequest) ([]vmedisproxy.SaleLine, int, error) {
@@ -100,6 +102,9 @@ func (p *fakeProxy) SearchSaleLines(_ context.Context, _ string, req vmedisproxy
 }
 
 func (p *fakeProxy) LookupSaleLines(_ context.Context, _ string, keys []vmedisproxy.SaleLineKey) ([]vmedisproxy.SaleLine, error) {
+	if p.down {
+		return nil, errors.New("proxy is down")
+	}
 	var found []vmedisproxy.SaleLine
 	for _, k := range keys {
 		for _, l := range p.lines {
@@ -118,6 +123,7 @@ func (p *fakeProxy) GetSalesAccounts(context.Context, string) (vmedisproxy.Sales
 type flowEnv struct {
 	t        *testing.T
 	db       *sqlx.DB
+	proxy    *fakeProxy
 	router   http.Handler
 	hris     *hris.Service
 	salary   *salary.Service
@@ -158,6 +164,7 @@ func newFlowEnv(t *testing.T) *flowEnv {
 		env.line("PJ-N", 1, "2026-12-05T08:00:00+07:00", env.salesman, "kasir9", "5000", "1", "0"),
 	}}
 
+	env.proxy = proxy
 	service := edsale.NewService(db, decimal.RequireFromString("0.1"), proxy, env.hris)
 	env.salary = salary.NewService(db, env.hris, attendance.NewService(db), payslip.Letterhead{}, salary.JournalConfig{}, nil, bifast.Config{}, service)
 
@@ -311,18 +318,18 @@ func TestEDSalesFlow(t *testing.T) {
 		t.Errorf("month report: %d %s", code, body)
 	}
 
-	salaryA, err := env.salary.GetSalary(context.Background(), env.a.ID, timex.NewMonth(2026, 12))
+	salaryA, err := env.salary.GetSalary(context.Background(), "staff@example.com", env.a.ID, timex.NewMonth(2026, 12))
 	if err != nil {
 		t.Fatalf("salary: %v", err)
 	}
 	if c := findComponent(salaryA, "Bonus penjualan ED"); c == nil || !c.Amount.Equal(decimal.NewFromInt(30000)) || !c.Multiplier.Equal(decimal.RequireFromString("0.1")) || !c.Total().Equal(decimal.NewFromInt(3000)) {
 		t.Errorf("salary A component: %+v", c)
 	}
-	salaryB, _ := env.salary.GetSalary(context.Background(), env.b.ID, timex.NewMonth(2026, 12))
+	salaryB, _ := env.salary.GetSalary(context.Background(), "staff@example.com", env.b.ID, timex.NewMonth(2026, 12))
 	if c := findComponent(salaryB, "Bonus penjualan ED"); c != nil {
 		t.Errorf("B's December salary must not have the rolled sale: %+v", c)
 	}
-	salaryB, _ = env.salary.GetSalary(context.Background(), env.b.ID, timex.NewMonth(2027, 1))
+	salaryB, _ = env.salary.GetSalary(context.Background(), "staff@example.com", env.b.ID, timex.NewMonth(2027, 1))
 	if c := findComponent(salaryB, "Bonus penjualan ED"); c == nil || !c.Total().Equal(decimal.NewFromInt(1600)) {
 		t.Errorf("B's January salary component: %+v", c)
 	}
@@ -414,4 +421,112 @@ func findComponent(s salary.Salary, description string) *salary.Component {
 		}
 	}
 	return nil
+}
+
+// setReturned makes the proxy say how much of a line was returned.
+func (e *flowEnv) setReturned(invoice string, id int, amount, total string) {
+	e.t.Helper()
+	for i := range e.proxy.lines {
+		l := &e.proxy.lines[i]
+		if l.InvoiceNumber == e.invoice(invoice) && l.IDInSale == id {
+			a, t := decimal.RequireFromString(amount), decimal.RequireFromString(total)
+			l.ReturnedAmount, l.ReturnedTotal = &a, &t
+			return
+		}
+	}
+	e.t.Fatalf("no line %s/%d", invoice, id)
+}
+
+func (e *flowEnv) monthOf(employeeID int64) edsale.MonthReport {
+	e.t.Helper()
+	code, body := e.do(http.MethodGet, fmt.Sprintf("/ed-sales?month=2026-12&employeeID=%d", employeeID), "")
+	if code != http.StatusOK {
+		e.t.Fatalf("month report: %d %s", code, body)
+	}
+	return decode[edsale.MonthReport](e.t, body)
+}
+
+// TestEDSalesReturns checks the bonus after returns: paid on the base less
+// what came back, checked whenever the month or the salary is read; a fully
+// returned line can't be recorded; a snapshot is refused when the returns
+// can't be checked; and a return after the snapshot changes nothing paid.
+func TestEDSalesReturns(t *testing.T) {
+	env := newFlowEnv(t)
+	ctx := context.Background()
+	december := timex.NewMonth(2026, 12)
+
+	// PJ-A: 3 strips at 12500 less 7500, base 30000. Nothing returned yet.
+	env.setReturned("PJ-A", 1, "0", "0")
+	code, body := env.do(http.MethodPost, "/ed-sales", fmt.Sprintf(`{"lines":[{"invoiceNumber":%q,"idInSale":1}]}`, env.invoice("PJ-A")))
+	if code != http.StatusCreated {
+		t.Fatalf("create: %d %s", code, body)
+	}
+
+	// One strip comes back: Rp12.500 less its share of the discount, 10000.
+	env.setReturned("PJ-A", 1, "1", "10000")
+	report := env.monthOf(env.a.ID)
+	if len(report.Records) != 1 || report.ReturnsUnchecked {
+		t.Fatalf("month report: %+v", report)
+	}
+	rec := report.Records[0]
+	if !rec.Base.Equal(decimal.NewFromInt(30000)) || !rec.ReturnedAmount.Equal(decimal.NewFromInt(1)) || !rec.ReturnedBase.Equal(decimal.NewFromInt(10000)) ||
+		!rec.EffectiveBase.Equal(decimal.NewFromInt(20000)) || !rec.Bonus.Equal(decimal.NewFromInt(2000)) || rec.ReturnsCheckedAt == nil || rec.ReturnedAfterSnapshot {
+		t.Errorf("returned record: %+v", rec)
+	}
+	if !report.Total.Base.Equal(decimal.NewFromInt(20000)) || !report.Total.Bonus.Equal(decimal.NewFromInt(2000)) {
+		t.Errorf("month total after returns: %+v", report.Total)
+	}
+
+	salaryA, err := env.salary.GetSalary(ctx, "staff@example.com", env.a.ID, december)
+	if c := findComponent(salaryA, "Bonus penjualan ED"); err != nil || c == nil || !c.Amount.Equal(decimal.NewFromInt(20000)) || !c.Total().Equal(decimal.NewFromInt(2000)) {
+		t.Errorf("salary component after returns: %+v, %v", c, err)
+	}
+
+	// A line that came back in full can't be recorded.
+	env.setReturned("PJ-X", 2, "1", "25000")
+	code, body = env.do(http.MethodGet, "/ed-sales/candidates?from=2026-12-01&until=2026-12-31&q="+env.invoice("PJ-X"), "")
+	if c := decode[edsale.CandidatesResponse](t, body).Lines; code != http.StatusOK || len(c) != 1 || !c[0].FullyReturned || c[0].ReturnedAmount == nil {
+		t.Errorf("fully returned candidate: %d %s", code, body)
+	}
+	code, body = env.do(http.MethodPost, "/ed-sales", fmt.Sprintf(`{"lines":[{"invoiceNumber":%q,"idInSale":2,"employeeId":%d}]}`, env.invoice("PJ-X"), env.c.ID))
+	if code != http.StatusBadRequest || !strings.Contains(body, "fully_returned") {
+		t.Errorf("recording a fully returned line: %d %s", code, body)
+	}
+
+	// With the proxy down, the last checked values are shown and said to be
+	// so, and a snapshot is refused.
+	env.proxy.down = true
+	env.setReturned("PJ-A", 1, "3", "30000")
+	report = env.monthOf(env.a.ID)
+	if !report.ReturnsUnchecked || !report.Records[0].EffectiveBase.Equal(decimal.NewFromInt(20000)) {
+		t.Errorf("month report with the proxy down: %+v", report)
+	}
+	salaryA, err = env.salary.GetSalary(ctx, "staff@example.com", env.a.ID, december)
+	if err != nil || !hasExtraInfo(salaryA, "Bonus penjualan ED") {
+		t.Errorf("salary with the proxy down must say the returns are unchecked: %+v, %v", salaryA.ExtraInfos, err)
+	}
+	if _, err := env.salary.CreateSnapshot(ctx, "staff@example.com", salary.CreateSnapshotRequest{EmployeeID: env.a.ID, Month: december}); !errors.Is(err, edsale.ErrReturnsUnchecked) {
+		t.Errorf("snapshot with the proxy down: %v, want ErrReturnsUnchecked", err)
+	}
+
+	// After the snapshot, a later return only marks the record.
+	env.proxy.down = false
+	env.setReturned("PJ-A", 1, "1", "10000")
+	if _, err := env.salary.CreateSnapshot(ctx, "staff@example.com", salary.CreateSnapshotRequest{EmployeeID: env.a.ID, Month: december}); err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	env.setReturned("PJ-A", 1, "2", "20000")
+	rec = env.monthOf(env.a.ID).Records[0]
+	if !rec.ReturnedAmount.Equal(decimal.NewFromInt(1)) || !rec.EffectiveBase.Equal(decimal.NewFromInt(20000)) || !rec.ReturnedAfterSnapshot || !rec.Locked {
+		t.Errorf("record returned after the snapshot: %+v", rec)
+	}
+}
+
+func hasExtraInfo(s salary.Salary, title string) bool {
+	for _, info := range s.ExtraInfos {
+		if info.Title == title {
+			return true
+		}
+	}
+	return false
 }

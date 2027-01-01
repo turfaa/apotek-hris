@@ -60,7 +60,7 @@ func (h *Handler) GetMonth(w http.ResponseWriter, r *http.Request) {
 		employeeID = &id
 	}
 
-	report, err := h.service.GetMonth(r.Context(), month, employeeID)
+	report, err := h.service.GetMonth(r.Context(), r.Header.Get(headerEmail), month, employeeID)
 	if err != nil {
 		writeError(w, err)
 		return

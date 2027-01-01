@@ -172,6 +172,12 @@ type SaleLine struct {
 	Tuslah        decimal.Decimal `json:"tuslah"`
 	Embalase      decimal.Decimal `json:"embalase"`
 	Total         decimal.Decimal `json:"total"`
+	// ReturnedAmount is how much of the line was returned so far, in its
+	// unit, and ReturnedTotal the returned lines' quantity × price −
+	// discount. Nil when the proxy doesn't know the sale's returns (a sale
+	// before the first date whose returns it copies, or an older proxy).
+	ReturnedAmount *decimal.Decimal `json:"returnedAmount"`
+	ReturnedTotal  *decimal.Decimal `json:"returnedTotal"`
 }
 
 // SaleLineKey identifies one line of a sale.

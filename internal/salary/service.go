@@ -45,9 +45,11 @@ type Service struct {
 	edSales EDSales
 }
 
-// EDSales gives an employee's ED sales whose bonus is paid in a month.
+// EDSales gives an employee's ED sales whose bonus is paid in a month,
+// after checking their returns with vmedis-proxy-api as email. checked is
+// false when that failed; with requireChecked it is an error instead.
 type EDSales interface {
-	EmployeeMonthRecords(ctx context.Context, employeeID int64, month timex.Month) ([]edsale.Record, error)
+	EmployeeMonthRecords(ctx context.Context, email string, employeeID int64, month timex.Month, requireChecked bool) (records []edsale.Record, checked bool, err error)
 }
 
 func NewService(
@@ -72,7 +74,17 @@ func NewService(
 	}
 }
 
-func (s *Service) GetSalary(ctx context.Context, employeeID int64, month timex.Month) (Salary, error) {
+// GetSalary calculates the employee's salary of the month. email is the
+// logged-in user, as whom the ED sales' returns are checked; when they
+// can't be checked, the last checked values are used and an extra info
+// says so.
+func (s *Service) GetSalary(ctx context.Context, email string, employeeID int64, month timex.Month) (Salary, error) {
+	return s.getSalary(ctx, email, employeeID, month, false)
+}
+
+// getSalary is GetSalary. With requireChecked, ED sales whose returns
+// can't be checked fail it (edsale.ErrReturnsUnchecked).
+func (s *Service) getSalary(ctx context.Context, email string, employeeID int64, month timex.Month, requireChecked bool) (Salary, error) {
 	monthDateFrom, monthDateTo, err := month.DateRange()
 	if err != nil {
 		return Salary{}, fmt.Errorf("get month date range: %w", err)
@@ -97,6 +109,7 @@ func (s *Service) GetSalary(ctx context.Context, employeeID int64, month timex.M
 		extraInfos           []ExtraInfo
 		quotas               []attendance.EmployeeAttendanceQuota
 		edSales              []edsale.Record
+		edSalesChecked       = true
 	)
 
 	eg, gCtx := errgroup.WithContext(ctx)
@@ -174,7 +187,7 @@ func (s *Service) GetSalary(ctx context.Context, employeeID int64, month timex.M
 	if s.edSales != nil {
 		eg.Go(func() error {
 			var err error
-			edSales, err = s.edSales.EmployeeMonthRecords(gCtx, employeeID, month)
+			edSales, edSalesChecked, err = s.edSales.EmployeeMonthRecords(gCtx, email, employeeID, month, requireChecked)
 			if err != nil {
 				return fmt.Errorf("get employee ED sales: %w", err)
 			}
@@ -200,6 +213,15 @@ func (s *Service) GetSalary(ctx context.Context, employeeID int64, month timex.M
 		})
 	}
 	extraInfos = append(quotaExtraInfos, extraInfos...)
+	if !edSalesChecked {
+		extraInfos = append(extraInfos, ExtraInfo{
+			EmployeeID:  employeeID,
+			Month:       month,
+			Title:       edSalesUncheckedTitle,
+			Description: "Retur penjualan belum bisa dicek ke Vmedis; bonus dihitung dari data retur terakhir.",
+			CreatedAt:   monthStartTime,
+		})
+	}
 
 	attendanceSummary := attendance.CreateEmployeeSummary(attendances)
 
@@ -273,6 +295,10 @@ func (s *Service) calculateSalary(
 		ExtraInfos: extraInfos,
 	}
 }
+
+// edSalesUncheckedTitle is the title of the extra info added when the ED
+// sales' returns couldn't be checked.
+const edSalesUncheckedTitle = "Bonus penjualan ED"
 
 // edSalesDescription is the description of the ED sales bonus component.
 // The dashboard links the component to the ED sales page by it.
@@ -409,12 +435,16 @@ func (s *Service) GetSnapshot(ctx context.Context, id int64) (Snapshot, error) {
 	return s.db.GetSnapshot(ctx, id)
 }
 
-func (s *Service) CreateSnapshot(ctx context.Context, request CreateSnapshotRequest) (Snapshot, error) {
+// CreateSnapshot freezes the employee's salary of the month. It is refused
+// (edsale.ErrReturnsUnchecked) when the ED sales' returns can't be checked
+// with vmedis-proxy-api as email, so a bonus is never frozen on unchecked
+// data.
+func (s *Service) CreateSnapshot(ctx context.Context, email string, request CreateSnapshotRequest) (Snapshot, error) {
 	if err := validatorx.Validate(request); err != nil {
 		return Snapshot{}, fmt.Errorf("invalid request: %w", err)
 	}
 
-	salary, err := s.GetSalary(ctx, request.EmployeeID, request.Month)
+	salary, err := s.getSalary(ctx, email, request.EmployeeID, request.Month, true)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("get salary: %w", err)
 	}

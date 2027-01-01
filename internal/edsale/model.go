@@ -47,7 +47,7 @@ type EmployeeRef struct {
 }
 
 // Record is one recorded ED sale: a Vmedis sale line copied when it was
-// recorded. Its bonus, Base x BonusRate, is paid in SalaryMonth.
+// recorded. Its bonus, EffectiveBase x BonusRate, is paid in SalaryMonth.
 type Record struct {
 	ID              int64       `db:"id" json:"id"`
 	Employee        EmployeeRef `db:"employee" json:"employee"`
@@ -71,6 +71,16 @@ type Record struct {
 	VmedisSalesman string `db:"vmedis_salesman" json:"vmedisSalesman"`
 	VmedisCashier  string `db:"vmedis_cashier" json:"vmedisCashier"`
 
+	// ReturnedAmount and ReturnedBase are how much of the line was returned
+	// (quantity, and quantity × price − discount), as last checked at
+	// ReturnsCheckedAt (nil: never). Once the salary month has a snapshot
+	// they no longer change; ReturnedAfterSnapshot is set when more came
+	// back after that, which changes nothing already paid.
+	ReturnedAmount        decimal.Decimal `db:"returned_amount" json:"returnedAmount"`
+	ReturnedBase          decimal.Decimal `db:"returned_base" json:"returnedBase"`
+	ReturnsCheckedAt      *time.Time      `db:"returns_checked_at" json:"returnsCheckedAt"`
+	ReturnedAfterSnapshot bool            `db:"returned_after_snapshot" json:"returnedAfterSnapshot"`
+
 	CreatedByEmail          string     `db:"created_by_email" json:"createdByEmail"`
 	CreatedByName           string     `db:"created_by_name" json:"createdByName"`
 	CreatedAt               time.Time  `db:"created_at" json:"createdAt"`
@@ -79,17 +89,26 @@ type Record struct {
 
 	// SaleMonth is the month SoldAt is in (Asia/Jakarta).
 	SaleMonth timex.Month `db:"-" json:"saleMonth"`
-	// Bonus is Base x BonusRate, unrounded.
+	// EffectiveBase is what the bonus is paid on: Base - ReturnedBase, never
+	// below 0.
+	EffectiveBase decimal.Decimal `db:"-" json:"effectiveBase"`
+	// Bonus is EffectiveBase x BonusRate, unrounded.
 	Bonus decimal.Decimal `db:"-" json:"bonus"`
 	// Locked is set when the employee's salary for SalaryMonth has a
 	// snapshot: the record can no longer be deleted or reassigned.
 	Locked bool `db:"-" json:"locked"`
 }
 
+// effectiveBase is what a record's bonus is paid on: its base less what was
+// returned of it, never below 0.
+func (r Record) effectiveBase() decimal.Decimal {
+	return decimal.Max(r.Base.Sub(r.ReturnedBase), decimal.Zero)
+}
+
 // BonusLine is the bonus of records that share a bonus rate.
 type BonusLine struct {
 	Rate decimal.Decimal
-	// Base is the sum of the records' bases.
+	// Base is the sum of the records' bases after returns.
 	Base decimal.Decimal
 }
 
@@ -109,7 +128,7 @@ func BonusLines(records []Record) []BonusLine {
 			lines = append(lines, BonusLine{Rate: r.BonusRate})
 			i = len(lines) - 1
 		}
-		lines[i].Base = lines[i].Base.Add(r.Base)
+		lines[i].Base = lines[i].Base.Add(r.effectiveBase())
 	}
 
 	slices.SortFunc(lines, func(a, b BonusLine) int { return a.Rate.Cmp(b.Rate) })
@@ -127,10 +146,11 @@ func TotalBonus(records []Record) decimal.Decimal {
 
 // EmployeeSummary sums one employee's records of a month.
 type EmployeeSummary struct {
-	Employee EmployeeRef     `json:"employee"`
-	Lines    int             `json:"lines"`
-	Base     decimal.Decimal `json:"base"`
-	Bonus    decimal.Decimal `json:"bonus"`
+	Employee EmployeeRef `json:"employee"`
+	Lines    int         `json:"lines"`
+	// Base is the sum of the records' bases after returns.
+	Base  decimal.Decimal `json:"base"`
+	Bonus decimal.Decimal `json:"bonus"`
 	// Snapshotted is set when the employee's salary for the month has a
 	// snapshot.
 	Snapshotted bool `json:"snapshotted"`
@@ -152,6 +172,9 @@ type MonthReport struct {
 	// SnapshottedEmployeeIDs are the employees whose salary for Month has a
 	// snapshot, among all of them, not only those with records.
 	SnapshottedEmployeeIDs []int64 `json:"snapshottedEmployeeIds"`
+	// ReturnsUnchecked is set when the returns couldn't be checked with
+	// vmedis-proxy-api just now: the records show the last checked values.
+	ReturnsUnchecked bool `json:"returnsUnchecked"`
 }
 
 // Candidate is a sale line that can be recorded as an ED sale.
@@ -170,6 +193,10 @@ type Candidate struct {
 	Bonus         decimal.Decimal `json:"bonus"`
 	Salesman      string          `json:"salesman"`
 	Cashier       string          `json:"cashier"`
+	// ReturnedAmount is how much of the line was returned so far; nil when
+	// unknown. A FullyReturned line can't be recorded.
+	ReturnedAmount *decimal.Decimal `json:"returnedAmount"`
+	FullyReturned  bool             `json:"fullyReturned"`
 
 	// Recipient is the employee the bonus goes to, or nil when the salesman
 	// (or, without one, the cashier) is linked to no employee.

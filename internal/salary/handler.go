@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/turfaa/apotek-hris/internal/edsale"
 	"github.com/turfaa/apotek-hris/pkg/httpx"
 	"github.com/turfaa/apotek-hris/pkg/timex"
 	"github.com/turfaa/apotek-hris/pkg/validatorx"
@@ -29,7 +32,7 @@ func (h *Handler) GetSalary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	salary, err := h.service.GetSalary(r.Context(), employeeID, month)
+	salary, err := h.service.GetSalary(r.Context(), strings.TrimSpace(r.Header.Get("X-Email")), employeeID, month)
 	if err != nil {
 		httpServiceError(w, err)
 		return
@@ -302,7 +305,7 @@ func (h *Handler) CreateSnapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	snapshot, err := h.service.CreateSnapshot(r.Context(), req)
+	snapshot, err := h.service.CreateSnapshot(r.Context(), strings.TrimSpace(r.Header.Get("X-Email")), req)
 	if err != nil {
 		httpServiceError(w, err)
 		return
@@ -350,7 +353,10 @@ func (h *Handler) parseEmployeeIDAndMonth(r *http.Request) (int64, timex.Month, 
 }
 
 func httpServiceError(w http.ResponseWriter, err error) {
+	var edSaleErr *edsale.Error
 	switch {
+	case errors.As(err, &edSaleErr):
+		httpx.Error(w, edSaleErr, edSaleErr.Status)
 	case errors.Is(err, sql.ErrNoRows):
 		httpx.Error(w, err, http.StatusNotFound)
 	case errors.As(err, &validatorx.ValidationErrors{}):

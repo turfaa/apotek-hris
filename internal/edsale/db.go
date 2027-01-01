@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
+	"github.com/shopspring/decimal"
 
 	"github.com/turfaa/apotek-hris/pkg/timex"
 )
@@ -30,6 +32,7 @@ const recordColumns = `
 	s.drug_code, s.drug_name, s.batch, s.amount, s.unit, s.unit_price, s.discount, s.base, s.bonus_rate,
 	s.vmedis_salesman, s.vmedis_cashier, s.created_by_email, s.created_by_name, s.created_at,
 	s.recipient_changed_by_email, s.recipient_changed_at,
+	s.returned_amount, s.returned_base, s.returns_checked_at, s.returned_after_snapshot,
 	e.id AS "employee.id",
 	e.name AS "employee.name"`
 
@@ -185,8 +188,9 @@ func (d *DB) Insert(ctx context.Context, records []newRecord, actor Actor) ([]in
 	INSERT INTO ed_sales (
 		employee_id, recipient_source, invoice_number, id_in_sale, sold_at, salary_month,
 		drug_code, drug_name, batch, amount, unit, unit_price, discount, base, bonus_rate,
-		vmedis_salesman, vmedis_cashier, created_by_email, created_by_name
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		vmedis_salesman, vmedis_cashier, created_by_email, created_by_name,
+		returned_amount, returned_base, returns_checked_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	RETURNING id`)
 
 	ids := make([]int64, len(records))
@@ -196,6 +200,7 @@ func (d *DB) Insert(ctx context.Context, records []newRecord, actor Actor) ([]in
 			r.EmployeeID, r.RecipientSource, l.InvoiceNumber, l.IDInSale, l.SoldAt, l.SalaryMonth,
 			l.DrugCode, l.DrugName, l.Batch, l.Amount, l.Unit, l.UnitPrice, l.Discount, l.Base, l.BonusRate,
 			l.VmedisSalesman, l.VmedisCashier, actor.Email, actor.Name,
+			l.ReturnedAmount, l.ReturnedBase, l.ReturnsCheckedAt,
 		)
 		if err != nil {
 			var pgErr *pgconn.PgError
@@ -275,5 +280,54 @@ func changeRecipient(ctx context.Context, tx *sqlx.Tx, id, employeeID int64, sal
 	if _, err := tx.ExecContext(ctx, query, employeeID, salaryMonth, email, id); err != nil {
 		return fmt.Errorf("change ed sale %d recipient: %w", id, err)
 	}
+	return nil
+}
+
+// returnsUpdate is what a record's line returned, as just checked.
+type returnsUpdate struct {
+	ID             int64
+	ReturnedAmount decimal.Decimal
+	ReturnedBase   decimal.Decimal
+}
+
+// UpdateReturns stores what the records' lines returned, checked at
+// checkedAt. A record whose salary month has a snapshot keeps its values:
+// it only gets returned_after_snapshot when more of it came back.
+func (d *DB) UpdateReturns(ctx context.Context, updates []returnsUpdate, checkedAt time.Time) error {
+	if len(updates) == 0 {
+		return nil
+	}
+
+	tx, err := d.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // a no-op after Commit
+
+	query := tx.Rebind(`
+	UPDATE ed_sales s
+	SET returned_amount = CASE WHEN snapshotted THEN s.returned_amount ELSE ? END,
+		returned_base = CASE WHEN snapshotted THEN s.returned_base ELSE ? END,
+		returned_after_snapshot = s.returned_after_snapshot OR (snapshotted AND ? > s.returned_amount),
+		returns_checked_at = ?
+	FROM (
+		SELECT EXISTS (
+			SELECT 1 FROM salary_snapshots ss
+			WHERE ss.deleted_at IS NULL AND ss.employee_id = e.employee_id AND ss.month = e.salary_month
+		) AS snapshotted
+		FROM ed_sales e WHERE e.id = ?
+	) AS lock
+	WHERE s.id = ? AND s.deleted_at IS NULL`)
+
+	for _, u := range updates {
+		if _, err := tx.ExecContext(ctx, query, u.ReturnedAmount, u.ReturnedBase, u.ReturnedAmount, checkedAt, u.ID, u.ID); err != nil {
+			return fmt.Errorf("update ed sale %d returns: %w", u.ID, err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+
 	return nil
 }

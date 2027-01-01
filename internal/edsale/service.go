@@ -14,6 +14,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/turfaa/apotek-hris/internal/hris"
+	"github.com/turfaa/apotek-hris/pkg/telemetry"
 	"github.com/turfaa/apotek-hris/pkg/timex"
 	"github.com/turfaa/apotek-hris/pkg/validatorx"
 	"github.com/turfaa/apotek-hris/pkg/vmedisproxy"
@@ -135,9 +136,11 @@ func (s *Service) loadRecipients(ctx context.Context) (recipients, error) {
 }
 
 // GetMonth returns the records whose salary month is month, of one employee
-// when employeeID is set, with the per-employee recap.
-func (s *Service) GetMonth(ctx context.Context, month timex.Month, employeeID *int64) (MonthReport, error) {
-	records, err := s.db.ListByMonth(ctx, month, employeeID)
+// when employeeID is set, with the per-employee recap. Their returns are
+// checked first with vmedis-proxy-api as email; when that fails, the last
+// checked values are used and ReturnsUnchecked is set.
+func (s *Service) GetMonth(ctx context.Context, email string, month timex.Month, employeeID *int64) (MonthReport, error) {
+	records, checked, err := s.monthRecords(ctx, email, month, employeeID)
 	if err != nil {
 		return MonthReport{}, err
 	}
@@ -178,7 +181,7 @@ func (s *Service) GetMonth(ctx context.Context, month timex.Month, employeeID *i
 			Snapshotted: locked[employee.ID][month],
 		}
 		for _, r := range employeeRecords {
-			row.Base = row.Base.Add(r.Base)
+			row.Base = row.Base.Add(r.EffectiveBase)
 		}
 
 		summary = append(summary, row)
@@ -194,19 +197,111 @@ func (s *Service) GetMonth(ctx context.Context, month timex.Month, employeeID *i
 		Summary:                summary,
 		Total:                  total,
 		SnapshottedEmployeeIDs: snapshotted,
+		ReturnsUnchecked:       !checked,
 	}, nil
 }
 
+// ErrReturnsUnchecked is returned when a salary snapshot would freeze ED
+// sale bonuses whose returns couldn't be checked.
+var ErrReturnsUnchecked = &Error{Status: http.StatusBadGateway, Code: "returns_unchecked", Message: "retur penjualan ED belum bisa dicek ke Vmedis, coba lagi nanti"}
+
 // EmployeeMonthRecords returns the employee's live records whose salary
-// month is month, for the salary calculation.
-func (s *Service) EmployeeMonthRecords(ctx context.Context, employeeID int64, month timex.Month) ([]Record, error) {
-	return s.db.ListByMonth(ctx, month, &employeeID)
+// month is month, for the salary calculation, after checking their returns
+// with vmedis-proxy-api as email. checked is false when that failed and the
+// last checked values are used; with requireChecked that is ErrReturnsUnchecked
+// instead, unless there are no records.
+func (s *Service) EmployeeMonthRecords(ctx context.Context, email string, employeeID int64, month timex.Month, requireChecked bool) (_ []Record, checked bool, _ error) {
+	records, checked, err := s.monthRecords(ctx, email, month, &employeeID)
+	if err != nil {
+		return nil, false, err
+	}
+	if requireChecked && !checked && len(records) > 0 {
+		return nil, false, ErrReturnsUnchecked
+	}
+
+	for i := range records {
+		records[i].EffectiveBase = records[i].effectiveBase()
+	}
+	return records, checked, nil
+}
+
+// monthRecords lists the month's records, checks their returns, and lists
+// them again with what was stored. checked is false when the check failed.
+func (s *Service) monthRecords(ctx context.Context, email string, month timex.Month, employeeID *int64) ([]Record, bool, error) {
+	records, err := s.db.ListByMonth(ctx, month, employeeID)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(records) == 0 {
+		return records, true, nil
+	}
+
+	checked, err := s.checkReturns(ctx, email, records)
+	if err != nil {
+		return nil, false, err
+	}
+	if !checked {
+		return records, false, nil
+	}
+
+	records, err = s.db.ListByMonth(ctx, month, employeeID)
+	if err != nil {
+		return nil, false, err
+	}
+	return records, true, nil
+}
+
+// returnsLookupBatch is how many lines one lookup asks vmedis-proxy-api
+// for, its maximum.
+const returnsLookupBatch = 100
+
+// checkReturns looks up the records' sale lines and stores how much of each
+// was returned. It returns false, storing nothing, when vmedis-proxy-api
+// can't be asked. A line the proxy no longer has, or whose returns it
+// doesn't know, is left as it was.
+func (s *Service) checkReturns(ctx context.Context, email string, records []Record) (bool, error) {
+	checkedAt := time.Now()
+	ids := make(map[lineKey]int64, len(records))
+	keys := make([]vmedisproxy.SaleLineKey, 0, len(records))
+	for _, r := range records {
+		key := lineKey{InvoiceNumber: r.InvoiceNumber, IDInSale: r.IDInSale}
+		ids[key] = r.ID
+		keys = append(keys, vmedisproxy.SaleLineKey(key))
+	}
+
+	var updates []returnsUpdate
+	for batch := range slices.Chunk(keys, returnsLookupBatch) {
+		lines, err := s.saleLines.LookupSaleLines(ctx, email, batch)
+		if err != nil {
+			telemetry.Printf(ctx, "Checking ED sale returns failed, using the last checked values: %v", err)
+			return false, nil
+		}
+
+		for _, l := range lines {
+			id, ok := ids[lineKey{InvoiceNumber: l.InvoiceNumber, IDInSale: l.IDInSale}]
+			if !ok || l.ReturnedAmount == nil || l.ReturnedTotal == nil {
+				continue
+			}
+			updates = append(updates, returnsUpdate{ID: id, ReturnedAmount: *l.ReturnedAmount, ReturnedBase: *l.ReturnedTotal})
+		}
+	}
+
+	if err := s.db.UpdateReturns(ctx, updates, checkedAt); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (s *Service) decorate(r *Record, locked map[int64]map[timex.Month]bool) {
 	r.SaleMonth = s.saleMonth(r.SoldAt)
-	r.Bonus = r.Base.Mul(r.BonusRate)
+	r.EffectiveBase = r.effectiveBase()
+	r.Bonus = r.EffectiveBase.Mul(r.BonusRate)
 	r.Locked = locked[r.Employee.ID][r.SalaryMonth]
+}
+
+// fullyReturned tells whether all of the line came back.
+func fullyReturned(line vmedisproxy.SaleLine) bool {
+	return line.ReturnedAmount != nil && line.Amount.IsPositive() && line.ReturnedAmount.GreaterThanOrEqual(line.Amount)
 }
 
 // SearchCandidates returns the sale lines sold from `from` to `until`
@@ -273,6 +368,8 @@ func (s *Service) SearchCandidates(ctx context.Context, email, query, from, unti
 			Bonus:           lineBase.Mul(s.rate),
 			Salesman:        l.Salesman,
 			Cashier:         l.Cashier,
+			ReturnedAmount:  l.ReturnedAmount,
+			FullyReturned:   fullyReturned(l),
 			AlreadyRecorded: recorded[keys[i]],
 			SaleMonth:       s.saleMonth(l.SoldAt),
 		}
@@ -350,6 +447,9 @@ func (s *Service) Create(ctx context.Context, actor Actor, req CreateRequest) ([
 		if recorded[key] {
 			return nil, alreadyRecorded(l.InvoiceNumber)
 		}
+		if fullyReturned(line) {
+			return nil, &Error{Status: http.StatusBadRequest, Code: "fully_returned", Message: fmt.Sprintf("baris %d faktur %s sudah diretur semua", l.IDInSale, l.InvoiceNumber), InvoiceNumber: l.InvoiceNumber}
+		}
 
 		ref, source, resolved := recipients.resolve(line)
 		switch {
@@ -393,6 +493,12 @@ func (s *Service) Create(ctx context.Context, actor Actor, req CreateRequest) ([
 				VmedisSalesman: line.Salesman,
 				VmedisCashier:  line.Cashier,
 			},
+		}
+		if line.ReturnedAmount != nil && line.ReturnedTotal != nil {
+			checkedAt := time.Now()
+			records[i].Line.ReturnedAmount = *line.ReturnedAmount
+			records[i].Line.ReturnedBase = *line.ReturnedTotal
+			records[i].Line.ReturnsCheckedAt = &checkedAt
 		}
 	}
 
