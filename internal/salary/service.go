@@ -84,12 +84,18 @@ func NewService(
 // can't be checked, the last checked values are used and an extra info
 // says so.
 func (s *Service) GetSalary(ctx context.Context, email string, employeeID int64, month timex.Month) (Salary, error) {
-	return s.getSalary(ctx, email, employeeID, month, false)
+	conversions, err := s.db.GetEmployeeLeaveConversions(ctx, employeeID, month)
+	if err != nil {
+		return Salary{}, fmt.Errorf("get employee leave conversions from db: %w", err)
+	}
+
+	return s.getSalary(ctx, email, employeeID, month, conversions, false)
 }
 
-// getSalary is GetSalary. With requireChecked, ED sales whose returns
-// can't be checked fail it (edsale.ErrReturnsUnchecked).
-func (s *Service) getSalary(ctx context.Context, email string, employeeID int64, month timex.Month, requireChecked bool) (Salary, error) {
+// getSalary is GetSalary, paying exactly leaveConversions: CreateSnapshot
+// compares them with the month's when it saves. With requireChecked, ED sales
+// whose returns can't be checked fail it (edsale.ErrReturnsUnchecked).
+func (s *Service) getSalary(ctx context.Context, email string, employeeID int64, month timex.Month, leaveConversions []LeaveConversion, requireChecked bool) (Salary, error) {
 	monthDateFrom, monthDateTo, err := month.DateRange()
 	if err != nil {
 		return Salary{}, fmt.Errorf("get month date range: %w", err)
@@ -115,7 +121,6 @@ func (s *Service) getSalary(ctx context.Context, email string, employeeID int64,
 		quotas               []attendance.EmployeeAttendanceQuota
 		edSales              []edsale.Record
 		edSalesChecked       = true
-		leaveConversions     []LeaveConversion
 	)
 
 	eg, gCtx := errgroup.WithContext(ctx)
@@ -185,16 +190,6 @@ func (s *Service) getSalary(ctx context.Context, email string, employeeID int64,
 		quotas, err = s.attendanceService.GetEmployeeQuotas(gCtx, employeeID)
 		if err != nil {
 			return fmt.Errorf("get employee attendance quotas from attendance service: %w", err)
-		}
-
-		return nil
-	})
-
-	eg.Go(func() error {
-		var err error
-		leaveConversions, err = s.db.GetEmployeeLeaveConversions(gCtx, employeeID, month)
-		if err != nil {
-			return fmt.Errorf("get employee leave conversions from db: %w", err)
 		}
 
 		return nil
@@ -471,7 +466,7 @@ func (s *Service) CreateSnapshot(ctx context.Context, email string, request Crea
 			return Snapshot{}, fmt.Errorf("get employee leave conversions from db: %w", err)
 		}
 
-		salary, err := s.getSalary(ctx, email, request.EmployeeID, request.Month, true)
+		salary, err := s.getSalary(ctx, email, request.EmployeeID, request.Month, conversions, true)
 		if err != nil {
 			return Snapshot{}, fmt.Errorf("get salary: %w", err)
 		}

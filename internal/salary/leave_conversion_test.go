@@ -466,6 +466,27 @@ func TestLeaveConversionAndSnapshotRace(t *testing.T) {
 	}
 }
 
+// A snapshot's salary pays the conversions it is compared with, not ones read
+// on the way: a conversion made and cancelled meanwhile must not be paid.
+func TestLeaveConversionSalaryPaysTheGivenConversions(t *testing.T) {
+	env := newLeaveEnv(t)
+	env.setQuota(env.a, 4)
+	env.mustConvert("2026-12", env.item(env.a, 2))
+
+	salary, err := env.service.getSalary(context.Background(), "admin@example.com", env.a, december, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range salary.Components {
+		if c.Description == leaveConversionDescription {
+			t.Errorf("pays a conversion it wasn't given: %+v", c)
+		}
+	}
+	if env.convertedLine(env.a, december) == nil {
+		t.Error("GetSalary doesn't pay the month's conversion")
+	}
+}
+
 // Two admins converting the same leave at once deduct it once.
 func TestLeaveConversionTwiceAtOnce(t *testing.T) {
 	env := newLeaveEnv(t)
