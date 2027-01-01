@@ -18,8 +18,8 @@ var (
 
 var increaseQuotaCmd = &cobra.Command{
 	Use:   "increase-quota",
-	Short: "Increase attendance type quota for all employees",
-	Long:  `Increases the remaining quota of a specific attendance type by a given amount for all employees. Employees without an existing quota record will have one created.`,
+	Short: "Increase attendance type quota for all active employees",
+	Long:  `Increases the remaining quota of a specific attendance type by a given amount for all active employees. Active employees without an existing quota record will have one created. Inactive employees keep the quota they have.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		configFiles, err := cmd.Root().Flags().GetStringSlice("config")
 		if err != nil {
@@ -45,10 +45,7 @@ var increaseQuotaCmd = &cobra.Command{
 			log.Fatalf("Failed to get employees: %v", err)
 		}
 
-		employeeIDs := make([]int64, len(employees))
-		for i, e := range employees {
-			employeeIDs[i] = e.ID
-		}
+		employeeIDs := activeEmployeeIDs(employees)
 
 		attendanceSvc := attendance.NewService(db)
 		affected, err := attendanceSvc.IncrementQuotaForEmployees(ctx, employeeIDs, attendanceTypeID, quotaIncrement)
@@ -58,6 +55,17 @@ var increaseQuotaCmd = &cobra.Command{
 
 		log.Printf("Successfully increased quota by %d for attendance type %d. Affected %d employees.", quotaIncrement, attendanceTypeID, affected)
 	},
+}
+
+// activeEmployeeIDs returns the IDs of the active employees, in order.
+func activeEmployeeIDs(employees []hris.Employee) []int64 {
+	ids := make([]int64, 0, len(employees))
+	for _, e := range employees {
+		if e.IsActive {
+			ids = append(ids, e.ID)
+		}
+	}
+	return ids
 }
 
 func init() {
