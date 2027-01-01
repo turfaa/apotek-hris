@@ -508,8 +508,9 @@ func (d *DB) GetEmployeeQuotas(ctx context.Context, employeeID int64) ([]Employe
 // IncrementQuotaForEmployees increases the remaining quota by the given increment
 // for the specified employees and attendance type. Employees without an existing
 // quota record will have one created with the increment as their initial quota.
+// The change is recorded with the given reason.
 // Returns the number of employees affected.
-func (d *DB) IncrementQuotaForEmployees(ctx context.Context, employeeIDs []int64, typeID int64, increment int) (int64, error) {
+func (d *DB) IncrementQuotaForEmployees(ctx context.Context, employeeIDs []int64, typeID int64, increment int, reason QuotaAuditReason) (int64, error) {
 	if len(employeeIDs) == 0 {
 		return 0, nil
 	}
@@ -529,12 +530,11 @@ func (d *DB) IncrementQuotaForEmployees(ctx context.Context, employeeIDs []int64
 			RETURNING employee_id, remaining_quota
 		)
 		INSERT INTO attendance_quota_audit_logs (employee_id, attendance_type_id, previous_quota, new_quota, reason)
-		SELECT cq.employee_id, ?, cq.previous_quota, u.remaining_quota, 'manual_set'
-		FROM current_quotas cq
-		JOIN upserted u ON cq.employee_id = u.employee_id
+		SELECT u.employee_id, ?, u.remaining_quota - ?, u.remaining_quota, ?
+		FROM upserted u
 	`)
 
-	result, err := d.db.ExecContext(ctx, query, employeeIDs, typeID, typeID, increment, increment, typeID)
+	result, err := d.db.ExecContext(ctx, query, employeeIDs, typeID, typeID, increment, increment, typeID, increment, reason)
 	if err != nil {
 		return 0, fmt.Errorf("d.db.ExecContext: %w", err)
 	}

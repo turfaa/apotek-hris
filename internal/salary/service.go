@@ -2,6 +2,7 @@ package salary
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -22,6 +23,10 @@ var (
 	workUnitFee = decimal.NewFromInt(1_000)
 	fixedBonus  = decimal.NewFromInt(200_000)
 )
+
+// createSnapshotAttempts is how many times a snapshot's salary is calculated
+// before giving up because its converted leave keeps changing.
+const createSnapshotAttempts = 5
 
 type Service struct {
 	db                *DB
@@ -110,6 +115,7 @@ func (s *Service) getSalary(ctx context.Context, email string, employeeID int64,
 		quotas               []attendance.EmployeeAttendanceQuota
 		edSales              []edsale.Record
 		edSalesChecked       = true
+		leaveConversions     []LeaveConversion
 	)
 
 	eg, gCtx := errgroup.WithContext(ctx)
@@ -184,6 +190,16 @@ func (s *Service) getSalary(ctx context.Context, email string, employeeID int64,
 		return nil
 	})
 
+	eg.Go(func() error {
+		var err error
+		leaveConversions, err = s.db.GetEmployeeLeaveConversions(gCtx, employeeID, month)
+		if err != nil {
+			return fmt.Errorf("get employee leave conversions from db: %w", err)
+		}
+
+		return nil
+	})
+
 	if s.edSales != nil {
 		eg.Go(func() error {
 			var err error
@@ -228,6 +244,7 @@ func (s *Service) getSalary(ctx context.Context, email string, employeeID int64,
 	return s.calculateSalary(
 		employee,
 		attendanceSummary,
+		leaveConversions,
 		workLogs,
 		edSales,
 		staticComponents,
@@ -239,6 +256,7 @@ func (s *Service) getSalary(ctx context.Context, email string, employeeID int64,
 func (s *Service) calculateSalary(
 	employee hris.Employee,
 	attendanceSummary attendance.EmployeeSummary,
+	leaveConversions []LeaveConversion,
 	workLogs []hris.WorkLog,
 	edSales []edsale.Record,
 	staticComponents []StaticComponent,
@@ -266,6 +284,8 @@ func (s *Service) calculateSalary(
 			Multiplier:  decimal.NewFromInt(int64(attendanceSummary.DaysByBenefit[benefit])),
 		})
 	}
+
+	components = append(components, leaveConversionComponents(employee.ShiftFee, leaveConversions)...)
 
 	totalWorkUnits := decimal.Zero
 	for _, workLog := range workLogs {
@@ -438,23 +458,36 @@ func (s *Service) GetSnapshot(ctx context.Context, id int64) (Snapshot, error) {
 // CreateSnapshot freezes the employee's salary of the month. It is refused
 // (edsale.ErrReturnsUnchecked) when the ED sales' returns can't be checked
 // with vmedis-proxy-api as email, so a bonus is never frozen on unchecked
-// data.
+// data. Leave converted or cancelled while the salary is calculated makes it
+// start over, so the days deducted always equal the days paid.
 func (s *Service) CreateSnapshot(ctx context.Context, email string, request CreateSnapshotRequest) (Snapshot, error) {
 	if err := validatorx.Validate(request); err != nil {
 		return Snapshot{}, fmt.Errorf("invalid request: %w", err)
 	}
 
-	salary, err := s.getSalary(ctx, email, request.EmployeeID, request.Month, true)
-	if err != nil {
-		return Snapshot{}, fmt.Errorf("get salary: %w", err)
+	for range createSnapshotAttempts {
+		conversions, err := s.db.GetEmployeeLeaveConversions(ctx, request.EmployeeID, request.Month)
+		if err != nil {
+			return Snapshot{}, fmt.Errorf("get employee leave conversions from db: %w", err)
+		}
+
+		salary, err := s.getSalary(ctx, email, request.EmployeeID, request.Month, true)
+		if err != nil {
+			return Snapshot{}, fmt.Errorf("get salary: %w", err)
+		}
+
+		snapshot, err := s.db.CreateSnapshot(ctx, request.EmployeeID, request.Month, salary, conversions)
+		if errors.Is(err, errLeaveConversionsChanged) {
+			continue
+		}
+		if err != nil {
+			return Snapshot{}, fmt.Errorf("create salary snapshot in db: %w", err)
+		}
+
+		return snapshot, nil
 	}
 
-	snapshot, err := s.db.CreateSnapshot(ctx, request.EmployeeID, request.Month, salary)
-	if err != nil {
-		return Snapshot{}, fmt.Errorf("create salary snapshot in db: %w", err)
-	}
-
-	return snapshot, nil
+	return Snapshot{}, fmt.Errorf("create salary snapshot: %w", errLeaveConversionsChanged)
 }
 
 func (s *Service) DeleteSnapshot(ctx context.Context, id int64) error {

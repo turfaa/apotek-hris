@@ -184,6 +184,12 @@ Salary snapshots can be created to preserve historical salary data as JSON in th
 - The dashboard is the only guard of who may call it: `PUT /ed-sales/{id}/recipient` is admin-only there
 - Returns (Retur Penjualan, Release 2): the bonus is paid on `base - returned_base` (never below 0); `base` stays as recorded. The returns of a month's records are checked with the proxy's line lookup (`returnedAmount`/`returnedTotal`, as `X-Email`, 100 lines a call) whenever the month list (`GET /ed-sales`), a salary (`GET /salary/{month}/{employeeID}`) or a snapshot is read or made. If the proxy can't be asked, the list sets `returnsUnchecked`, the salary adds an extra info "Bonus penjualan ED", and `POST /salary/snapshots` is refused (502, `returns_unchecked`). A record whose salary month has a snapshot keeps its returned values and only gets `returned_after_snapshot`: paid salary never changes. A fully returned line can't be recorded (`fully_returned`)
 
+#### Leave conversions (`internal/salary/leave_conversion_*.go`, `/api/v1/salary/leave-conversions`)
+- Admins convert remaining leave (attendance types with `has_quota` and `payable_type = benefit`) into a month's salary, 1 day = 1 shift fee, as a "Cuti diuangkan" salary component. The fee is read live and frozen by the snapshot
+- Convertible days = the balance now less the monthly credits (`monthly_accrual` in the quota history) dated after the salary month (`attendance.ConvertibleDays`)
+- Deducting the quota, its history and the `leave_conversions` row are one transaction; a request saves every item or none. Cancelling returns the days and keeps the row, with `deleted_at` and who did it
+- Conversions, cancellations and `CreateSnapshot` take the same advisory lock per employee and month (`lockSalaryMonth`). `CreateSnapshot` calculates the salary before taking it, and starts over when the month's conversions changed meanwhile, so days are never deducted without being paid. A month with a snapshot refuses conversions and cancellations
+
 #### Attendance System
 - Tracks daily attendance per employee
 - Configurable attendance types (e.g., present, sick leave, annual leave)

@@ -3,6 +3,7 @@ package salary
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/jmoiron/sqlx"
@@ -290,19 +291,42 @@ func (d *DB) GetSnapshot(ctx context.Context, id int64) (Snapshot, error) {
 	return snapshot, nil
 }
 
-func (d *DB) CreateSnapshot(ctx context.Context, employeeID int64, month timex.Month, salary Salary) (Snapshot, error) {
-	query := `
+// CreateSnapshot saves the salary, calculated with the converted leave in
+// conversions. It returns errLeaveConversionsChanged when the month's
+// converted leave is no longer that: conversions take the same lock, and are
+// refused once the snapshot exists.
+func (d *DB) CreateSnapshot(ctx context.Context, employeeID int64, month timex.Month, salary Salary, conversions []LeaveConversion) (Snapshot, error) {
+	tx, err := d.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("d.db.BeginTxx: %w", err)
+	}
+	defer tx.Rollback()
+
+	if err := lockSalaryMonth(ctx, tx, employeeID, month); err != nil {
+		return Snapshot{}, err
+	}
+
+	current, err := getEmployeeLeaveConversions(ctx, tx, employeeID, month)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if !slices.EqualFunc(current, conversions, func(a, b LeaveConversion) bool { return a.ID == b.ID }) {
+		return Snapshot{}, errLeaveConversionsChanged
+	}
+
+	query := tx.Rebind(`
 		INSERT INTO salary_snapshots (employee_id, month, salary, created_at)
 		VALUES (?, ?, ?, NOW())
 		RETURNING id, employee_id, month, salary, created_at
-	`
-
-	query = d.db.Rebind(query)
-	args := []any{employeeID, month, salary}
+	`)
 
 	var snapshotDB SnapshotDB
-	if err := d.db.GetContext(ctx, &snapshotDB, query, args...); err != nil {
-		return Snapshot{}, fmt.Errorf("d.db.GetContext: %w", err)
+	if err := tx.GetContext(ctx, &snapshotDB, query, employeeID, month, salary); err != nil {
+		return Snapshot{}, fmt.Errorf("tx.GetContext: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return Snapshot{}, fmt.Errorf("tx.Commit: %w", err)
 	}
 
 	return snapshotDB.ToSnapshot()

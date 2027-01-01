@@ -128,7 +128,7 @@ func (env *bifastTestEnv) snapshot(t *testing.T, key string, amounts ...int64) {
 		components = append(components, Component{Description: description, Amount: decimal.NewFromInt(amount), Multiplier: decimal.NewFromInt(1)})
 	}
 
-	if _, err := env.service.db.CreateSnapshot(context.Background(), env.employees[key], env.month, Salary{Components: components}); err != nil {
+	if _, err := env.service.db.CreateSnapshot(context.Background(), env.employees[key], env.month, Salary{Components: components}, nil); err != nil {
 		t.Fatalf("create snapshot: %v", err)
 	}
 }

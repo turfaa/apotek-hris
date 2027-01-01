@@ -48,7 +48,7 @@ var increaseQuotaCmd = &cobra.Command{
 		employeeIDs := activeEmployeeIDs(employees)
 
 		attendanceSvc := attendance.NewService(db)
-		affected, err := attendanceSvc.IncrementQuotaForEmployees(ctx, employeeIDs, attendanceTypeID, quotaIncrement)
+		affected, err := attendanceSvc.IncrementQuotaForEmployees(ctx, employeeIDs, attendanceTypeID, quotaIncrement, attendance.QuotaAuditReasonMonthlyAccrual)
 		if err != nil {
 			log.Fatalf("Failed to increase quota: %v", err)
 		}

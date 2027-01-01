@@ -70,6 +70,12 @@ const (
 	QuotaAuditReasonAttendanceDeduction QuotaAuditReason = "attendance_deduction"
 	// QuotaAuditReasonAttendanceRestoration is used when quota is restored by changing attendance type.
 	QuotaAuditReasonAttendanceRestoration QuotaAuditReason = "attendance_restoration"
+	// QuotaAuditReasonMonthlyAccrual is used when the monthly credit adds leave.
+	QuotaAuditReasonMonthlyAccrual QuotaAuditReason = "monthly_accrual"
+	// QuotaAuditReasonLeaveConversion is used when leave is converted into salary.
+	QuotaAuditReasonLeaveConversion QuotaAuditReason = "leave_conversion"
+	// QuotaAuditReasonLeaveConversionReversal is used when a conversion is cancelled and its days return.
+	QuotaAuditReasonLeaveConversionReversal QuotaAuditReason = "leave_conversion_reversal"
 )
 
 // QuotaAuditLog records a change to an employee's attendance quota.

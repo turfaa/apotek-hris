@@ -254,7 +254,7 @@ func (env *journalTestEnv) snapshot(t *testing.T) Snapshot {
 		{Description: "Utang Kasbon", Amount: decimal.NewFromInt(-150_000), Multiplier: decimal.NewFromInt(1)},
 		{Description: "Bonus", Amount: decimal.NewFromInt(200_000), Multiplier: decimal.NewFromInt(1)},
 		{Description: "Utang HP", Amount: decimal.NewFromInt(-50_000), Multiplier: decimal.NewFromInt(1)},
-	}})
+	}}, nil)
 	if err != nil {
 		t.Fatalf("create snapshot: %v", err)
 	}
@@ -463,7 +463,7 @@ func TestGetSnapshotJournal_NonPositiveSalaryIsBlocked(t *testing.T) {
 
 	snapshot, err := env.service.db.CreateSnapshot(context.Background(), env.employeeID, timex.NewMonth(2026, 9), Salary{Components: []Component{
 		{Description: "Utang Kasbon", Amount: decimal.NewFromInt(-150_000), Multiplier: decimal.NewFromInt(1)},
-	}})
+	}}, nil)
 	if err != nil {
 		t.Fatalf("create snapshot: %v", err)
 	}

@@ -33,6 +33,12 @@ func (h *Handler) registerSalaryRoutes(r chi.Router) {
 	r.Post(`/snapshots`, h.CreateSnapshot)
 	r.Delete(`/snapshots/{id:^\d+}`, h.DeleteSnapshot)
 
+	// Converted leave lives under /salary, which only ADMIN can reach, never
+	// under /attendances/quotas, which STAFF can read.
+	r.Get(`/leave-conversions`, h.GetLeaveConversions)
+	r.Post(`/leave-conversions`, h.CreateLeaveConversions)
+	r.Delete(`/leave-conversions/{id:^\d+}`, h.DeleteLeaveConversion)
+
 	// Bank accounts are personal data: they live under /salary, which only
 	// ADMIN can reach, never under /employees, which STAFF can read.
 	r.Get(`/bank-accounts`, h.GetBankAccounts)

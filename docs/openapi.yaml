@@ -1904,6 +1904,113 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /api/v1/salary/leave-conversions:
+    get:
+      tags:
+        - Salary
+      summary: List convertible leave and a month's leave conversions
+      description: |
+        Every active employee's leave that can be converted into the month's salary, for each attendance
+        type that has a quota and is a paid benefit, and the month's live conversions, newest first.
+      parameters:
+        - name: month
+          in: query
+          required: true
+          description: The salary month, not after the current month.
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}$'
+            example: '2026-12'
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaveConversionsMonth'
+        '400':
+          $ref: '#/components/responses/LeaveConversionError'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      tags:
+        - Salary
+      summary: Convert remaining leave into a month's salary
+      description: |
+        Takes the days from the employees' quotas and pays each as one shift fee, in the "Cuti diuangkan"
+        component of the month's salary. Either every item is saved or none. Refused with 409 when an
+        employee's salary of the month has a snapshot (snapshot_exists), the days exceed the convertible
+        days (balance_changed), or the leave is already converted into that month (already_converted).
+      parameters:
+        - $ref: '#/components/parameters/XName'
+        - $ref: '#/components/parameters/XEmail'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateLeaveConversionsRequest'
+      responses:
+        '201':
+          description: Converted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conversions]
+                properties:
+                  conversions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/LeaveConversion'
+        '400':
+          $ref: '#/components/responses/LeaveConversionError'
+        '409':
+          $ref: '#/components/responses/LeaveConversionError'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/salary/leave-conversions/{id}:
+    delete:
+      tags:
+        - Salary
+      summary: Cancel a leave conversion
+      description: |
+        Returns the days to the employee's quota and removes the salary component. The record is kept with
+        who cancelled it. Refused with 409 (snapshot_exists) once the salary of the month has a snapshot.
+      parameters:
+        - $ref: '#/components/parameters/XName'
+        - $ref: '#/components/parameters/XEmail'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '204':
+          description: Cancelled
+        '400':
+          $ref: '#/components/responses/LeaveConversionError'
+        '404':
+          $ref: '#/components/responses/LeaveConversionError'
+        '409':
+          $ref: '#/components/responses/LeaveConversionError'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /api/v1/salary/bank-accounts:
     get:
       tags:
@@ -2300,6 +2407,26 @@ components:
         type: string
 
   responses:
+    LeaveConversionError:
+      description: A refused leave conversion request
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error, message]
+            properties:
+              error:
+                type: string
+                description: |
+                  invalid_request, missing_email, not_found, snapshot_exists,
+                  balance_changed or already_converted.
+              message:
+                type: string
+              employeeID:
+                type: integer
+                format: int64
+                description: The employee whose conversion is refused (409).
+
     EDSaleError:
       description: An ED sales error
       content:
@@ -2902,12 +3029,15 @@ components:
           description: The quota value after the change
         reason:
           type: string
-          enum: [manual_set, attendance_deduction, attendance_restoration]
+          enum: [manual_set, attendance_deduction, attendance_restoration, monthly_accrual, leave_conversion, leave_conversion_reversal]
           description: |
             Why the quota changed:
             - `manual_set`: Admin explicitly set the quota value
             - `attendance_deduction`: Quota decremented when attendance was marked
             - `attendance_restoration`: Quota restored when attendance type was changed
+            - `monthly_accrual`: The monthly leave credit
+            - `leave_conversion`: Leave converted into salary
+            - `leave_conversion_reversal`: A leave conversion was cancelled, returning its days
         createdAt:
           type: string
           format: date-time
@@ -3310,6 +3440,110 @@ components:
       required:
         - employeeID
         - month
+
+    LeaveConversionsMonth:
+      type: object
+      required: [month, candidates, conversions]
+      properties:
+        month:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          example: '2026-12'
+        candidates:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaveConversionCandidate'
+        conversions:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaveConversion'
+
+    LeaveConversionCandidate:
+      type: object
+      description: An active employee's leave that may be converted into the month's salary
+      required: [employeeID, attendanceType, remainingDays, creditedAfterMonth, convertibleDays, shiftFee, snapshotID]
+      properties:
+        employeeID:
+          type: integer
+          format: int64
+        attendanceType:
+          type: object
+          required: [id, name]
+          properties:
+            id:
+              type: integer
+              format: int64
+            name:
+              type: string
+        remainingDays:
+          type: integer
+          description: The employee's balance now
+        creditedAfterMonth:
+          type: integer
+          description: Days the monthly credit added after the month's last day (Asia/Jakarta)
+        convertibleDays:
+          type: integer
+          description: remainingDays - creditedAfterMonth, never below 0
+        shiftFee:
+          type: string
+          format: decimal
+          description: What a day pays
+        snapshotID:
+          type: [integer, 'null']
+          format: int64
+          description: The snapshot of the employee's salary of the month, which refuses conversions
+
+    LeaveConversion:
+      type: object
+      description: Leave converted into a month's salary
+      required: [id, employeeID, attendanceTypeID, days, snapshotID, createdByName, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        employeeID:
+          type: integer
+          format: int64
+        attendanceTypeID:
+          type: integer
+          format: int64
+        days:
+          type: integer
+        snapshotID:
+          type: [integer, 'null']
+          format: int64
+          description: The snapshot that pays it. Null until the month's salary has one.
+        createdByName:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    CreateLeaveConversionsRequest:
+      type: object
+      required: [month, items]
+      properties:
+        month:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          description: The salary month, not after the current month
+          example: '2026-12'
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [employeeID, attendanceTypeID, days]
+            properties:
+              employeeID:
+                type: integer
+                format: int64
+              attendanceTypeID:
+                type: integer
+                format: int64
+              days:
+                type: integer
+                minimum: 1
 
     BIFASTPreview:
       type: object

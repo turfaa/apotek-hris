@@ -131,8 +131,8 @@ func (s *Service) SetEmployeeQuota(ctx context.Context, request SetEmployeeAtten
 	return quota, nil
 }
 
-func (s *Service) IncrementQuotaForEmployees(ctx context.Context, employeeIDs []int64, typeID int64, increment int) (int64, error) {
-	affected, err := s.db.IncrementQuotaForEmployees(ctx, employeeIDs, typeID, increment)
+func (s *Service) IncrementQuotaForEmployees(ctx context.Context, employeeIDs []int64, typeID int64, increment int, reason QuotaAuditReason) (int64, error) {
+	affected, err := s.db.IncrementQuotaForEmployees(ctx, employeeIDs, typeID, increment, reason)
 	if err != nil {
 		return 0, fmt.Errorf("increment quota for employees in db: %w", err)
 	}
