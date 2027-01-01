@@ -122,7 +122,7 @@ func (e *leaveEnv) setQuota(employeeID int64, days int) {
 }
 
 // credit adds a monthly credit of one day, dated at.
-func (e *leaveEnv) credit(employeeID int64, at string) {
+func (e *leaveEnv) credit(employeeID int64, at time.Time) {
 	e.t.Helper()
 	if _, err := e.attendance.IncrementQuotaForEmployees(context.Background(), []int64{employeeID}, e.typeID, 1, attendance.QuotaAuditReasonMonthlyAccrual); err != nil {
 		e.t.Fatal(err)
@@ -253,10 +253,10 @@ func TestLeaveConversionConvertibleDays(t *testing.T) {
 	check("without a quota", "2026-12", 0, 0, 0)
 
 	env.setQuota(env.a, 8)
-	env.credit(env.a, "2026-12-31T23:59:59+07:00")
+	env.credit(env.a, time.Date(2026, 12, 31, 23, 59, 59, 0, time.Local))
 	check("credit on the month's last day", "2026-12", 9, 0, 9)
 
-	env.credit(env.a, "2027-01-01T00:00:00+07:00")
+	env.credit(env.a, time.Date(2027, 1, 1, 0, 0, 0, 0, time.Local))
 	check("credit after the month", "2026-12", 10, 1, 9)
 	check("earlier month", "2026-11", 10, 2, 8)
 
@@ -283,7 +283,7 @@ func TestLeaveConversionConvertibleDays(t *testing.T) {
 func TestLeaveConversionConvertAndCancel(t *testing.T) {
 	env := newLeaveEnv(t)
 	env.setQuota(env.a, 9)
-	env.credit(env.a, "2027-01-02T01:00:03+07:00")
+	env.credit(env.a, time.Date(2027, 1, 2, 1, 0, 3, 0, time.Local))
 	env.setQuota(env.b, 3)
 
 	created := env.mustConvert("2026-12", env.item(env.b, 2), env.item(env.a, 9))
@@ -356,7 +356,7 @@ func TestLeaveConversionSavesAllOrNothing(t *testing.T) {
 	env := newLeaveEnv(t)
 	env.setQuota(env.a, 5)
 	env.setQuota(env.b, 5)
-	env.credit(env.b, "2027-01-02T01:00:03+07:00")
+	env.credit(env.b, time.Date(2027, 1, 2, 1, 0, 3, 0, time.Local))
 
 	// B has 6 days, of which 5 can be converted into December.
 	code, body := env.convert("2026-12", env.item(env.a, 5), env.item(env.b, 6))
