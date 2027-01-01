@@ -32,6 +32,11 @@ journal:
     salary_expense: "610002"      # Gaji Karyawan
     employee_receivable: "171001" # Piutang Pegawai
 
+# Employee debts (kasbon) deducted from salaries are tracked from this month,
+# with zero balances before it.
+employee_debt:
+  start_month: "2026-12"
+
 # OCBC Business settings of the BI-FAST salary transfer file (Gaji → Snapshot
 # Gaji → Unduh File Transfer OCBC). Optional: until org_id, debit_account_no
 # and sender_name are set, the file answers 503. Once set, they must be valid.

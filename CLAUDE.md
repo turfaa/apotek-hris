@@ -190,6 +190,15 @@ Salary snapshots can be created to preserve historical salary data as JSON in th
 - Deducting the quota, its history and the `leave_conversions` row are one transaction; a request saves every item or none. Cancelling returns the days and keeps the row, with `deleted_at` and who did it
 - Conversions, cancellations and `CreateSnapshot` take the same advisory lock per employee and month (`lockSalaryMonth`). `CreateSnapshot` calculates the salary before taking it, and starts over when the month's conversions changed meanwhile, so days are never deducted without being paid. A month with a snapshot refuses conversions and cancellations
 
+#### Employee Debts (`internal/salary/employee_debt_*.go`, `/api/v1/salary/{month}/employee-debts`)
+- Kasbon are journal entries on the employee receivable account (`journal.accounts.employee_receivable`), read live from vmedis-proxy-api (`/v1/vmedis/ledger-entries`) on every request, never stored or cached. HRIS stores only whose each No. Bukti is (`salary_employee_debt_journals`) and which additional components deduct a debt (`salary_employee_debt_deductions`)
+- Tracked from `employee_debt.start_month` (default `2026-12`) with zero balances before it. Changing it changes every balance
+- Debt as of month M = kasbon dated up to the end of M - payments up to today - deductions of any month. Only saved matches count; suggestions (the only active employee a part of whose name is a word of the keterangan) are for the dashboard
+- Pelunasan entries HRIS posted from snapshots are left out by No. Bukti (by keterangan while their outcome is unknown), since the deduction already counts
+- A save re-reads the ledger, and is refused (409 with `changes`) when a debt isn't the `expectedDebt` the user saw. Matches and components are saved in one transaction
+- Saves wait for each other (`withEmployeeDebtLock`, since a debt spans months), and adding or deleting a deduction also takes `lockSalaryMonth`: never call another service while holding either. `CreateSnapshot` starts over when the month's deduction changed meanwhile
+- A deduction can't be added to, or its component deleted from, a month with a live snapshot (409)
+
 #### Attendance System
 - Tracks daily attendance per employee
 - Configurable attendance types (e.g., present, sick leave, annual leave)

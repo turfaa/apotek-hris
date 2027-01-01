@@ -34,7 +34,7 @@ func analyzed(t *testing.T) []apicontract.Route {
 			analyzeErr = err
 			return
 		}
-		s := New(Config{}, payslip.Letterhead{}, salary.JournalConfig{}, nil, bifast.Config{}, EDSalesConfig{}, nil)
+		s := New(Config{}, payslip.Letterhead{}, salary.JournalConfig{}, nil, bifast.Config{}, EDSalesConfig{}, salary.EmployeeDebtConfig{}, nil)
 		analyzeErr = chi.Walk(s.Router(), func(method, route string, handler http.Handler, _ ...func(http.Handler) http.Handler) error {
 			if route != "/" {
 				route = strings.TrimSuffix(route, "/")

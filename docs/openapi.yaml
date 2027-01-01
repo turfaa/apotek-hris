@@ -1061,7 +1061,9 @@ paths:
       tags:
         - Salary
       summary: Delete additional component
-      description: Remove an additional salary component
+      description: |
+        Remove an additional salary component. One that deducts an employee debt
+        gives the debt back.
       parameters:
         - name: month
           in: path
@@ -1082,6 +1084,11 @@ paths:
           schema:
             type: integer
             format: int64
+        - name: X-Email
+          in: header
+          description: Who deletes it, logged for components that deduct a debt
+          schema:
+            type: string
       responses:
         '200':
           description: Additional component deleted successfully
@@ -1091,6 +1098,12 @@ paths:
                 $ref: '#/components/schemas/Message'
         '400':
           description: Invalid ID, month or query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: It deducts an employee debt, and the month has a salary snapshot
           content:
             application/json:
               schema:
@@ -1147,6 +1160,106 @@ paths:
                 $ref: '#/components/schemas/Error'
         '500':
           description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/v1/salary/{month}/employee-debts:
+    get:
+      tags:
+        - Salary
+      summary: Get employee debts
+      description: |
+        The employees' debts (kasbon) as of a salary month, from the journal
+        entries on the employee receivable account (Piutang Pegawai), read
+        live from Vmedis through vmedis-proxy-api as `X-Email`, which must be
+        an admin. Debts are tracked from `employee_debt.start_month`, with
+        zero balances before it; earlier months answer 400.
+      parameters:
+        - $ref: '#/components/parameters/EmployeeDebtMonth'
+        - $ref: '#/components/parameters/EmployeeDebtEmail'
+      responses:
+        '200':
+          description: Successful response
+          headers:
+            Cache-Control:
+              description: Always `no-store`
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmployeeDebts'
+        '400':
+          description: Invalid month, or one before debts are tracked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: The journal entries can't be read from Vmedis
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    post:
+      tags:
+        - Salary
+      summary: Save employee debt matches and deductions
+      description: |
+        Saves whose the journal entries are, and deducts debts from the
+        month's salaries, each as an additional component "Utang kasbon", all
+        or nothing. The journal entries are read from Vmedis again first.
+        `deductions` may be empty, to only save the matches. Deleting the
+        component gives the debt back.
+      parameters:
+        - $ref: '#/components/parameters/EmployeeDebtMonth'
+        - $ref: '#/components/parameters/EmployeeDebtEmail'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveEmployeeDebtsRequest'
+      responses:
+        '200':
+          description: Saved. The debts after saving.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmployeeDebts'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            A debt isn't what the request expected (`changes`), or an
+            employee's debt can't be deducted in the month: it already is, or
+            the month has a salary snapshot or a kasbon component typed by
+            hand. Nothing was saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmployeeDebtConflict'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: The journal entries can't be read from Vmedis. Nothing was saved.
           content:
             application/json:
               schema:
@@ -2392,6 +2505,21 @@ paths:
 
 components:
   parameters:
+    EmployeeDebtMonth:
+      name: month
+      in: path
+      required: true
+      description: The salary month
+      schema:
+        type: string
+        pattern: '^\d{4}-\d{2}$'
+        example: '2026-12'
+    EmployeeDebtEmail:
+      name: X-Email
+      in: header
+      description: The admin, as whom Vmedis is read, recorded with what they save
+      schema:
+        type: string
     XEmail:
       name: X-Email
       in: header
@@ -3194,6 +3322,9 @@ components:
         createdAt:
           type: string
           format: date-time
+        fromEmployeeDebt:
+          type: boolean
+          description: Whether it deducts a debt tracked by employee-debts
       required:
         - id
         - employeeID
@@ -3203,6 +3334,174 @@ components:
         - multiplier
         - total
         - createdAt
+        - fromEmployeeDebt
+
+    EmployeeDebts:
+      type: object
+      required: [month, startMonth, fetchedAt, journals, employees, accountDifference]
+      properties:
+        month:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+        startMonth:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          description: The first month debts are tracked from
+        fetchedAt:
+          type: string
+          format: date-time
+          description: When the journal entries were read from Vmedis
+        journals:
+          type: array
+          description: |
+            The journal entries to match in this month, oldest first: its
+            kasbon, the payments since it began, and earlier ones without a
+            saved choice. Repayments posted from salary snapshots are left out.
+          items:
+            $ref: '#/components/schemas/EmployeeDebtJournal'
+        employees:
+          type: array
+          description: The active employees, and others with a saved journal or deduction
+          items:
+            $ref: '#/components/schemas/EmployeeDebt'
+        accountDifference:
+          type: string
+          description: |
+            How much more the account says employees owe, by its movement since
+            startMonth, than the balances here do. Deductions not posted yet
+            and ignored or unmatched journal entries are allowed for.
+
+    EmployeeDebtJournal:
+      type: object
+      required: [voucherNo, time, description, username, kind, amount, employeeID, suggestedEmployeeID, ignored]
+      properties:
+        voucherNo:
+          type: string
+          description: The Vmedis No. Bukti
+        time:
+          type: string
+          format: date-time
+        description:
+          type: string
+        username:
+          type: string
+          description: The Vmedis user the entry is recorded under, who is often not the borrower
+        kind:
+          type: string
+          enum: [debt, payment]
+        amount:
+          type: string
+          description: Positive decimal value as string
+        employeeID:
+          type: [integer, 'null']
+          format: int64
+          description: The saved employee. Entries without a saved choice don't count.
+        suggestedEmployeeID:
+          type: [integer, 'null']
+          format: int64
+          description: The only active employee the description names
+        ignored:
+          type: boolean
+
+    EmployeeDebt:
+      type: object
+      required: [employeeID, carriedOver, newDebt, paid, debt, salaryTotal, deduction, blockedReason, snapshotID]
+      properties:
+        employeeID:
+          type: integer
+          format: int64
+        carriedOver:
+          type: string
+          description: What was left when the month began (decimal)
+        newDebt:
+          type: string
+          description: The month's kasbon (decimal)
+        paid:
+          type: string
+          description: What was repaid since the month began, other than by the month's own deduction (decimal)
+        debt:
+          type: string
+          description: What is still owed, carriedOver + newDebt - paid less the month's deduction (decimal). Negative when overpaid.
+        salaryTotal:
+          type: string
+          description: The calculated salary of the month (decimal)
+        deduction:
+          oneOf:
+            - $ref: '#/components/schemas/EmployeeDebtDeduction'
+            - type: 'null'
+        blockedReason:
+          type: [string, 'null']
+          enum: [snapshot, manual_component, overpaid, null]
+          description: Why nothing can be deducted in the month
+        snapshotID:
+          type: [integer, 'null']
+          format: int64
+          description: The month's latest salary snapshot
+
+    EmployeeDebtDeduction:
+      type: object
+      required: [componentID, amount]
+      properties:
+        componentID:
+          type: integer
+          format: int64
+          description: The additional component that deducts the debt
+        amount:
+          type: string
+          description: What is deducted, as a positive decimal
+
+    SaveEmployeeDebtsRequest:
+      type: object
+      properties:
+        assignments:
+          type: array
+          items:
+            type: object
+            properties:
+              voucherNo:
+                type: string
+              employeeID:
+                type: [integer, 'null']
+                format: int64
+                description: Required unless ignored
+              ignored:
+                type: boolean
+        deductions:
+          type: array
+          description: At most one per employee and month
+          items:
+            type: object
+            properties:
+              employeeID:
+                type: integer
+                format: int64
+              amount:
+                type: string
+                description: Whole Rupiah above 0, at most the debt
+              expectedDebt:
+                type: string
+                description: The debt the user saw
+
+    EmployeeDebtConflict:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+        changes:
+          type: array
+          description: The debts that aren't what the request expected
+          items:
+            type: object
+            required: [employeeID, expectedDebt, debt]
+            properties:
+              employeeID:
+                type: integer
+                format: int64
+              expectedDebt:
+                type: string
+              debt:
+                type: string
 
     CreateAdditionalComponentRequest:
       type: object

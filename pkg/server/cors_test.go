@@ -11,7 +11,7 @@ import (
 )
 
 func TestCORSAllowsOnlyTheDashboard(t *testing.T) {
-	router := New(Config{}, payslip.Letterhead{}, salary.JournalConfig{}, nil, bifast.Config{}, EDSalesConfig{}, nil).Router()
+	router := New(Config{}, payslip.Letterhead{}, salary.JournalConfig{}, nil, bifast.Config{}, EDSalesConfig{}, salary.EmployeeDebtConfig{}, nil).Router()
 
 	tests := []struct {
 		name   string

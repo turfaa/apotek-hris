@@ -166,7 +166,7 @@ func newFlowEnv(t *testing.T) *flowEnv {
 
 	env.proxy = proxy
 	service := edsale.NewService(db, decimal.RequireFromString("0.1"), proxy, env.hris)
-	env.salary = salary.NewService(db, env.hris, attendance.NewService(db), payslip.Letterhead{}, salary.JournalConfig{}, nil, bifast.Config{}, service)
+	env.salary = salary.NewService(db, env.hris, attendance.NewService(db), payslip.Letterhead{}, salary.JournalConfig{}, nil, bifast.Config{}, service, salary.EmployeeDebtConfig{})
 
 	router := chi.NewRouter()
 	edsale.NewHandler(service).RegisterRoutes(router)

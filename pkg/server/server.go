@@ -30,6 +30,7 @@ type Server struct {
 	journalProxy salary.JournalProxy
 	bankTransfer bifast.Config
 	edSales      EDSalesConfig
+	employeeDebt salary.EmployeeDebtConfig
 	db           *sqlx.DB
 	server       *http.Server
 }
@@ -45,8 +46,8 @@ type EDSalesConfig struct {
 // configured, pay slip PDFs are refused. journal and journalProxy post salary
 // snapshots to the Vmedis journal. bankTransfer makes the OCBC BI-FAST salary
 // transfer file; when it is not configured, the file is refused. edSales
-// configures ED sales.
-func New(config Config, letterhead payslip.Letterhead, journal salary.JournalConfig, journalProxy salary.JournalProxy, bankTransfer bifast.Config, edSales EDSalesConfig, db *sqlx.DB) *Server {
+// configures ED sales, and employeeDebt deducting employees' debts.
+func New(config Config, letterhead payslip.Letterhead, journal salary.JournalConfig, journalProxy salary.JournalProxy, bankTransfer bifast.Config, edSales EDSalesConfig, employeeDebt salary.EmployeeDebtConfig, db *sqlx.DB) *Server {
 	return &Server{
 		config:       config,
 		letterhead:   letterhead,
@@ -54,6 +55,7 @@ func New(config Config, letterhead payslip.Letterhead, journal salary.JournalCon
 		journalProxy: journalProxy,
 		bankTransfer: bankTransfer,
 		edSales:      edSales,
+		employeeDebt: employeeDebt,
 		db:           db,
 	}
 }
@@ -116,7 +118,7 @@ func (s *Server) setupRoutes(r *chi.Mux) {
 	hrisService := hris.NewService(s.db)
 	attendanceService := attendance.NewService(s.db)
 	edSaleService := edsale.NewService(s.db, s.edSales.Rate, s.edSales.SaleLines, hrisService)
-	salaryService := salary.NewService(s.db, hrisService, attendanceService, s.letterhead, s.journal, s.journalProxy, s.bankTransfer, edSaleService)
+	salaryService := salary.NewService(s.db, hrisService, attendanceService, s.letterhead, s.journal, s.journalProxy, s.bankTransfer, edSaleService, s.employeeDebt)
 
 	hrisHandler := hris.NewHandler(hrisService)
 	attendanceHandler := attendance.NewHandler(attendanceService, hrisService)

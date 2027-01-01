@@ -22,6 +22,9 @@ func (h *Handler) registerSalaryRoutes(r chi.Router) {
 
 	r.Get(`/{month:20\d{2}-\d{2}}/{employeeID:^\d+}`, h.GetSalary)
 
+	r.Get(`/{month:20\d{2}-\d{2}}/employee-debts`, h.GetEmployeeDebts)
+	r.Post(`/{month:20\d{2}-\d{2}}/employee-debts`, h.SaveEmployeeDebts)
+
 	r.Get(`/snapshots/slips.zip`, h.GetSnapshotSlipsZip)
 	r.Get(`/snapshots/bifast/preview`, h.GetBIFASTPreview)
 	r.Post(`/snapshots/bifast.txt`, h.PostBIFASTFile)

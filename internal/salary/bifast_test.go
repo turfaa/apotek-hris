@@ -95,7 +95,7 @@ func newBIFASTTestEnv(t *testing.T) *bifastTestEnv {
 
 	db := openJournalTestDB(t)
 	env := &bifastTestEnv{
-		service:   NewService(db, hris.NewService(db), nil, payslip.Letterhead{}, JournalConfig{}, nil, testBankTransfer, nil),
+		service:   NewService(db, hris.NewService(db), nil, payslip.Letterhead{}, JournalConfig{}, nil, testBankTransfer, nil, EmployeeDebtConfig{}),
 		employees: map[string]int64{},
 	}
 
@@ -128,7 +128,7 @@ func (env *bifastTestEnv) snapshot(t *testing.T, key string, amounts ...int64) {
 		components = append(components, Component{Description: description, Amount: decimal.NewFromInt(amount), Multiplier: decimal.NewFromInt(1)})
 	}
 
-	if _, err := env.service.db.CreateSnapshot(context.Background(), env.employees[key], env.month, Salary{Components: components}, nil); err != nil {
+	if _, err := env.service.db.CreateSnapshot(context.Background(), env.employees[key], env.month, Salary{Components: components}, nil, 0); err != nil {
 		t.Fatalf("create snapshot: %v", err)
 	}
 }

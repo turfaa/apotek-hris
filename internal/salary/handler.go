@@ -182,7 +182,7 @@ func (h *Handler) DeleteAdditionalComponent(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if err := h.service.DeleteAdditionalComponent(r.Context(), employeeID, month, idToDelete); err != nil {
+	if err := h.service.DeleteAdditionalComponent(r.Context(), r.Header.Get("X-Email"), employeeID, month, idToDelete); err != nil {
 		httpServiceError(w, err)
 		return
 	}
@@ -357,6 +357,8 @@ func httpServiceError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.As(err, &edSaleErr):
 		httpx.Error(w, edSaleErr, edSaleErr.Status)
+	case errors.Is(err, ErrEmployeeDebtSnapshotted), errors.Is(err, ErrEmployeeDebtChanging):
+		httpx.Error(w, err, http.StatusConflict)
 	case errors.Is(err, sql.ErrNoRows):
 		httpx.Error(w, err, http.StatusNotFound)
 	case errors.As(err, &validatorx.ValidationErrors{}):

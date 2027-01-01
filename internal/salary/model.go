@@ -123,6 +123,9 @@ type AdditionalComponent struct {
 	Amount      decimal.Decimal `json:"amount" db:"amount"`
 	Multiplier  decimal.Decimal `json:"multiplier" db:"multiplier"`
 	CreatedAt   time.Time       `json:"createdAt" db:"created_at"`
+	// FromEmployeeDebt is whether the component deducts a debt tracked in
+	// salary_employee_debt_deductions.
+	FromEmployeeDebt bool `json:"fromEmployeeDebt" db:"from_employee_debt"`
 }
 
 func (c AdditionalComponent) Total() decimal.Decimal {
@@ -139,23 +142,25 @@ func (c AdditionalComponent) ToComponent() Component {
 
 func (c AdditionalComponent) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
-		ID          int64           `json:"id" db:"id"`
-		EmployeeID  int64           `json:"employeeID" db:"employee_id"`
-		Month       timex.Month     `json:"month" db:"month"`
-		Description string          `json:"description" db:"description"`
-		Amount      decimal.Decimal `json:"amount" db:"amount"`
-		Multiplier  decimal.Decimal `json:"multiplier" db:"multiplier"`
-		CreatedAt   time.Time       `json:"createdAt" db:"created_at"`
-		Total       decimal.Decimal `json:"total"`
+		ID               int64           `json:"id" db:"id"`
+		EmployeeID       int64           `json:"employeeID" db:"employee_id"`
+		Month            timex.Month     `json:"month" db:"month"`
+		Description      string          `json:"description" db:"description"`
+		Amount           decimal.Decimal `json:"amount" db:"amount"`
+		Multiplier       decimal.Decimal `json:"multiplier" db:"multiplier"`
+		CreatedAt        time.Time       `json:"createdAt" db:"created_at"`
+		FromEmployeeDebt bool            `json:"fromEmployeeDebt" db:"from_employee_debt"`
+		Total            decimal.Decimal `json:"total"`
 	}{
-		ID:          c.ID,
-		EmployeeID:  c.EmployeeID,
-		Month:       c.Month,
-		Description: c.Description,
-		Amount:      c.Amount,
-		Multiplier:  c.Multiplier,
-		CreatedAt:   c.CreatedAt,
-		Total:       c.Total(),
+		ID:               c.ID,
+		EmployeeID:       c.EmployeeID,
+		Month:            c.Month,
+		Description:      c.Description,
+		Amount:           c.Amount,
+		Multiplier:       c.Multiplier,
+		CreatedAt:        c.CreatedAt,
+		FromEmployeeDebt: c.FromEmployeeDebt,
+		Total:            c.Total(),
 	})
 }
 

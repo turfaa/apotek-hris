@@ -75,7 +75,8 @@ func (d *DB) DeleteStaticComponent(ctx context.Context, employeeID int64, id int
 
 func (d *DB) GetEmployeeAdditionalComponents(ctx context.Context, employeeID int64, month timex.Month) ([]AdditionalComponent, error) {
 	query := `
-		SELECT id, employee_id, month, description, amount, multiplier, created_at
+		SELECT id, employee_id, month, description, amount, multiplier, created_at,
+			EXISTS (SELECT 1 FROM salary_employee_debt_deductions d WHERE d.component_id = salary_additional_components.id) AS from_employee_debt
 		FROM salary_additional_components
 		WHERE employee_id = ? AND month = ?
 		ORDER BY id ASC
@@ -154,16 +155,16 @@ func (d *DB) BulkCreateAdditionalComponents(
 
 // DeleteAdditionalComponent deletes an additional component by id.
 // The employeeID and month are used to verify that the component belongs to the employee and month.
-func (d *DB) DeleteAdditionalComponent(ctx context.Context, employeeID int64, month timex.Month, id int64) error {
+func (d *DB) DeleteAdditionalComponent(ctx context.Context, tx *sqlx.Tx, employeeID int64, month timex.Month, id int64) error {
 	query := `
 		DELETE FROM salary_additional_components WHERE id = ? AND employee_id = ? AND month = ?
 	`
 
-	query = d.db.Rebind(query)
+	query = tx.Rebind(query)
 	args := []any{id, employeeID, month}
 
-	if _, err := d.db.ExecContext(ctx, query, args...); err != nil {
-		return fmt.Errorf("d.db.ExecContext: %w", err)
+	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+		return fmt.Errorf("tx.ExecContext: %w", err)
 	}
 
 	return nil
@@ -292,10 +293,11 @@ func (d *DB) GetSnapshot(ctx context.Context, id int64) (Snapshot, error) {
 }
 
 // CreateSnapshot saves the salary, calculated with the converted leave in
-// conversions. It returns errLeaveConversionsChanged when the month's
-// converted leave is no longer that: conversions take the same lock, and are
+// conversions and the debt deduction deductionID (0 for none). It returns
+// errLeaveConversionsChanged or ErrEmployeeDebtChanging when the month's are
+// no longer those: conversions and deductions take the same lock, and are
 // refused once the snapshot exists.
-func (d *DB) CreateSnapshot(ctx context.Context, employeeID int64, month timex.Month, salary Salary, conversions []LeaveConversion) (Snapshot, error) {
+func (d *DB) CreateSnapshot(ctx context.Context, employeeID int64, month timex.Month, salary Salary, conversions []LeaveConversion, deductionID int64) (Snapshot, error) {
 	tx, err := d.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("d.db.BeginTxx: %w", err)
@@ -312,6 +314,14 @@ func (d *DB) CreateSnapshot(ctx context.Context, employeeID int64, month timex.M
 	}
 	if !slices.EqualFunc(current, conversions, func(a, b LeaveConversion) bool { return a.ID == b.ID }) {
 		return Snapshot{}, errLeaveConversionsChanged
+	}
+
+	currentDeductionID, err := d.getDebtDeductionID(ctx, tx, employeeID, month)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if currentDeductionID != deductionID {
+		return Snapshot{}, ErrEmployeeDebtChanging
 	}
 
 	query := tx.Rebind(`

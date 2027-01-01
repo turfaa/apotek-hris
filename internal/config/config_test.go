@@ -45,3 +45,21 @@ func TestLoadBankTransfer(t *testing.T) {
 		t.Error("Load with an invalid debit account: want an error")
 	}
 }
+
+func TestLoadEmployeeDebt(t *testing.T) {
+	cfg, err := Load("../../config/config.example.yaml", secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.EmployeeDebt.StartMonth != "2026-12" {
+		t.Errorf("start month = %q", cfg.EmployeeDebt.StartMonth)
+	}
+
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("employee_debt:\n  start_month: Desember\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load("../../config/config.example.yaml", secret, path); err == nil {
+		t.Error("Load with an invalid start month: want an error")
+	}
+}

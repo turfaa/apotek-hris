@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -118,5 +119,37 @@ func TestSaleLines(t *testing.T) {
 	lines, err = c.LookupSaleLines(context.Background(), "staff@example.com", []SaleLineKey{{InvoiceNumber: "PJ/1", IDInSale: 1}, {InvoiceNumber: "PJ2", IDInSale: 2}})
 	if err != nil || len(lines) != 1 || lines[0].InvoiceNumber != "PJ/1" {
 		t.Fatalf("LookupSaleLines: %+v, %v", lines, err)
+	}
+}
+
+func TestListLedgerEntries(t *testing.T) {
+	var periods []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if r.URL.Path != "/api/v1/vmedis/ledger-entries" || q.Get("accountCode") != "171001" || r.Header.Get("X-Email") != "admin@example.com" {
+			t.Errorf("got %s as %q", r.URL, r.Header.Get("X-Email"))
+		}
+		periods = append(periods, q.Get("from")+" "+q.Get("until"))
+		_, _ = w.Write([]byte(`{"entries":[{"voucherNo":"J` + q.Get("from") + `","time":"2026-12-08T14:46:09+07:00","description":"Kasbon","username":"kasir","debit":"500000","credit":"0"}]}`))
+	}))
+	defer srv.Close()
+	c := New(Config{BaseURL: srv.URL + "/api"})
+
+	// The proxy takes at most 366 days: longer periods are split, without a
+	// gap or an overlap.
+	got, err := c.ListLedgerEntries(context.Background(), "admin@example.com", "171001", "2026-12-01", "2028-12-31")
+	if err != nil || len(got) != 3 || got[0].VoucherNo != "J2026-12-01" || got[0].Debit.String() != "500000" || !got[0].Credit.IsZero() {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	if want := []string{"2026-12-01 2027-12-01", "2027-12-02 2028-12-01", "2028-12-02 2028-12-31"}; !slices.Equal(periods, want) {
+		t.Errorf("asked for %v, want %v", periods, want)
+	}
+
+	periods = nil
+	if _, err := c.ListLedgerEntries(context.Background(), "admin@example.com", "171001", "2026-12-01", "2027-12-01"); err != nil || len(periods) != 1 {
+		t.Errorf("366 days took %v, %v", periods, err)
+	}
+	if _, err := c.ListLedgerEntries(context.Background(), "admin@example.com", "171001", "x", "2027-12-01"); err == nil {
+		t.Error("want an error for a bad date")
 	}
 }

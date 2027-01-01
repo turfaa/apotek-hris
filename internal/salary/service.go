@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/shopspring/decimal"
@@ -25,7 +26,8 @@ var (
 )
 
 // createSnapshotAttempts is how many times a snapshot's salary is calculated
-// before giving up because its converted leave keeps changing.
+// before giving up because its converted leave or debt deduction keeps
+// changing.
 const createSnapshotAttempts = 5
 
 type Service struct {
@@ -48,6 +50,12 @@ type Service struct {
 	// edSales gives the ED sales whose bonus is paid in a month. Nil leaves
 	// the ED sales bonus out.
 	edSales EDSales
+
+	// employeeDebt configures deducting employees' debts.
+	employeeDebt EmployeeDebtConfig
+
+	// now is time.Now, except in tests.
+	now func() time.Time
 }
 
 // EDSales gives an employee's ED sales whose bonus is paid in a month,
@@ -66,6 +74,7 @@ func NewService(
 	journalProxy JournalProxy,
 	bankTransfer bifast.Config,
 	edSales EDSales,
+	employeeDebt EmployeeDebtConfig,
 ) *Service {
 	return &Service{
 		db:                NewDB(db),
@@ -76,6 +85,8 @@ func NewService(
 		journalProxy:      journalProxy,
 		bankTransfer:      bankTransfer,
 		edSales:           edSales,
+		employeeDebt:      employeeDebt,
+		now:               time.Now,
 	}
 }
 
@@ -422,10 +433,6 @@ func (s *Service) BulkCreateAdditionalComponents(ctx context.Context, request Bu
 	return created, nil
 }
 
-func (s *Service) DeleteAdditionalComponent(ctx context.Context, employeeID int64, month timex.Month, id int64) error {
-	return s.db.DeleteAdditionalComponent(ctx, employeeID, month, id)
-}
-
 func (s *Service) GetEmployeeExtraInfos(ctx context.Context, employeeID int64, month timex.Month) ([]ExtraInfo, error) {
 	return s.db.GetEmployeeExtraInfos(ctx, employeeID, month)
 }
@@ -454,13 +461,20 @@ func (s *Service) GetSnapshot(ctx context.Context, id int64) (Snapshot, error) {
 // (edsale.ErrReturnsUnchecked) when the ED sales' returns can't be checked
 // with vmedis-proxy-api as email, so a bonus is never frozen on unchecked
 // data. Leave converted or cancelled while the salary is calculated makes it
-// start over, so the days deducted always equal the days paid.
+// start over, so the days deducted always equal the days paid. So does a debt
+// deduction added or deleted meanwhile.
 func (s *Service) CreateSnapshot(ctx context.Context, email string, request CreateSnapshotRequest) (Snapshot, error) {
 	if err := validatorx.Validate(request); err != nil {
 		return Snapshot{}, fmt.Errorf("invalid request: %w", err)
 	}
 
+	var changed error
 	for range createSnapshotAttempts {
+		deductionID, err := s.db.getDebtDeductionID(ctx, s.db.db, request.EmployeeID, request.Month)
+		if err != nil {
+			return Snapshot{}, err
+		}
+
 		conversions, err := s.db.GetEmployeeLeaveConversions(ctx, request.EmployeeID, request.Month)
 		if err != nil {
 			return Snapshot{}, fmt.Errorf("get employee leave conversions from db: %w", err)
@@ -471,8 +485,9 @@ func (s *Service) CreateSnapshot(ctx context.Context, email string, request Crea
 			return Snapshot{}, fmt.Errorf("get salary: %w", err)
 		}
 
-		snapshot, err := s.db.CreateSnapshot(ctx, request.EmployeeID, request.Month, salary, conversions)
-		if errors.Is(err, errLeaveConversionsChanged) {
+		snapshot, err := s.db.CreateSnapshot(ctx, request.EmployeeID, request.Month, salary, conversions, deductionID)
+		if errors.Is(err, errLeaveConversionsChanged) || errors.Is(err, ErrEmployeeDebtChanging) {
+			changed = err
 			continue
 		}
 		if err != nil {
@@ -482,7 +497,7 @@ func (s *Service) CreateSnapshot(ctx context.Context, email string, request Crea
 		return snapshot, nil
 	}
 
-	return Snapshot{}, fmt.Errorf("create salary snapshot: %w", errLeaveConversionsChanged)
+	return Snapshot{}, fmt.Errorf("create salary snapshot: %w", changed)
 }
 
 func (s *Service) DeleteSnapshot(ctx context.Context, id int64) error {

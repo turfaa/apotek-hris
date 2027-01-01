@@ -37,17 +37,22 @@ type Config struct {
 
 	// EDSales configures the bonus for near-expired (ED) sales.
 	EDSales edsale.Config `mapstructure:"ed_sales"`
+
+	// EmployeeDebt configures deducting employees' debts (kasbon) from their
+	// salaries.
+	EmployeeDebt salary.EmployeeDebtConfig `mapstructure:"employee_debt"`
 }
 
 // defaults are the values of the keys config files don't set.
 var defaults = map[string]any{
 	"vmedis_proxy.base_url":                "http://backend-server.vmedis/api",
-	"journal.accounts.bank":                "111004", // Bank OCBC
-	"journal.accounts.salary_expense":      "610002", // Gaji Karyawan
-	"journal.accounts.employee_receivable": "171001", // Piutang Pegawai
-	"bank_transfer.purpose_code":           "03",     // BI-FAST purpose: Purchase
-	"database.log_level":                   "warn",   // pgx: only failed statements
-	"ed_sales.bonus_rate":                  "0.1",    // 10% of the discounted sale
+	"journal.accounts.bank":                "111004",  // Bank OCBC
+	"journal.accounts.salary_expense":      "610002",  // Gaji Karyawan
+	"journal.accounts.employee_receivable": "171001",  // Piutang Pegawai
+	"bank_transfer.purpose_code":           "03",      // BI-FAST purpose: Purchase
+	"database.log_level":                   "warn",    // pgx: only failed statements
+	"employee_debt.start_month":            "2026-12", // zero balances before it
+	"ed_sales.bonus_rate":                  "0.1",     // 10% of the discounted sale
 }
 
 func Load(configPaths ...string) (Config, error) {
@@ -74,6 +79,10 @@ func Load(configPaths ...string) (Config, error) {
 	}
 
 	if _, err := cfg.EDSales.Rate(); err != nil {
+		return Config{}, fmt.Errorf("error validating config: %w", err)
+	}
+
+	if _, err := cfg.EmployeeDebt.Month(); err != nil {
 		return Config{}, fmt.Errorf("error validating config: %w", err)
 	}
 

@@ -21,11 +21,12 @@ import (
 // longer than a post to vmedis-proxy can take.
 const journalStaleAfter = 3 * time.Minute
 
-// JournalProxy creates and finds journal entries in Vmedis, through
+// JournalProxy creates, finds and lists journal entries in Vmedis, through
 // vmedis-proxy-api.
 type JournalProxy interface {
 	CreateJournalEntry(ctx context.Context, idempotencyKey, email string, req vmedisproxy.CreateJournalEntryRequest) (vmedisproxy.CreatedJournalEntry, error)
 	FindJournalEntries(ctx context.Context, email, date, query string) ([]vmedisproxy.JournalEntry, error)
+	ListLedgerEntries(ctx context.Context, email, accountCode, from, until string) ([]vmedisproxy.LedgerEntry, error)
 }
 
 // GetSnapshotJournal returns the snapshot's journal entries: the ones it can

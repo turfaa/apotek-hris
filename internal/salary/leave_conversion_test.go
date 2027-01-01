@@ -76,7 +76,7 @@ func newLeaveEnv(t *testing.T) *leaveEnv {
 
 	db := openJournalTestDB(t)
 	env := &leaveEnv{t: t, db: db, hris: hris.NewService(db), attendance: attendance.NewService(db)}
-	env.service = NewService(db, env.hris, env.attendance, payslip.Letterhead{}, JournalConfig{}, nil, bifast.Config{}, nil)
+	env.service = NewService(db, env.hris, env.attendance, payslip.Letterhead{}, JournalConfig{}, nil, bifast.Config{}, nil, EmployeeDebtConfig{})
 
 	env.typeName = fmt.Sprintf("Cuti %s %d", t.Name(), time.Now().UnixNano())
 	leave, err := env.attendance.CreateAttendanceType(context.Background(), attendance.CreateAttendanceTypeRequest{

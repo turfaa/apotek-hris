@@ -181,7 +181,7 @@ func TestWritesFollowSpec(t *testing.T) {
 		t.Fatal(err)
 	}
 	checker := apicontract.NewChecker(t, spec, "")
-	s := New(Config{}, payslip.Letterhead{}, salary.JournalConfig{}, nil, bifast.Config{}, EDSalesConfig{}, db)
+	s := New(Config{}, payslip.Letterhead{}, salary.JournalConfig{}, nil, bifast.Config{}, EDSalesConfig{}, salary.EmployeeDebtConfig{}, db)
 	c := &contractClient{t: t, handler: checker.Wrap(s.Router())}
 
 	suffix := strconv.Itoa(rand.IntN(1_000_000_000))

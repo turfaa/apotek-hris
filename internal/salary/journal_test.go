@@ -113,6 +113,18 @@ type fakeProxy struct {
 	saveDespiteFail bool
 
 	creates, finds int
+
+	// ledger is the employee receivable account.
+	ledger                                 []vmedisproxy.LedgerEntry
+	ledgerErr                              error
+	ledgerAccount, ledgerFrom, ledgerUntil string
+}
+
+func (p *fakeProxy) ListLedgerEntries(_ context.Context, _, accountCode, from, until string) ([]vmedisproxy.LedgerEntry, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.ledgerAccount, p.ledgerFrom, p.ledgerUntil = accountCode, from, until
+	return p.ledger, p.ledgerErr
 }
 
 func newFakeProxy() *fakeProxy {
@@ -232,7 +244,7 @@ func newJournalTestEnv(t *testing.T) *journalTestEnv {
 	proxy := newFakeProxy()
 
 	env := &journalTestEnv{
-		service: NewService(db, hris.NewService(db), nil, payslip.Letterhead{}, JournalConfig{Accounts: testAccounts}, proxy, bifast.Config{}, nil),
+		service: NewService(db, hris.NewService(db), nil, payslip.Letterhead{}, JournalConfig{Accounts: testAccounts}, proxy, bifast.Config{}, nil, EmployeeDebtConfig{}),
 		proxy:   proxy,
 		db:      db,
 		poster:  JournalPoster{Email: "admin@example.com", Name: "Admin Satu"},
@@ -254,7 +266,7 @@ func (env *journalTestEnv) snapshot(t *testing.T) Snapshot {
 		{Description: "Utang Kasbon", Amount: decimal.NewFromInt(-150_000), Multiplier: decimal.NewFromInt(1)},
 		{Description: "Bonus", Amount: decimal.NewFromInt(200_000), Multiplier: decimal.NewFromInt(1)},
 		{Description: "Utang HP", Amount: decimal.NewFromInt(-50_000), Multiplier: decimal.NewFromInt(1)},
-	}}, nil)
+	}}, nil, 0)
 	if err != nil {
 		t.Fatalf("create snapshot: %v", err)
 	}
@@ -463,7 +475,7 @@ func TestGetSnapshotJournal_NonPositiveSalaryIsBlocked(t *testing.T) {
 
 	snapshot, err := env.service.db.CreateSnapshot(context.Background(), env.employeeID, timex.NewMonth(2026, 9), Salary{Components: []Component{
 		{Description: "Utang Kasbon", Amount: decimal.NewFromInt(-150_000), Multiplier: decimal.NewFromInt(1)},
-	}}, nil)
+	}}, nil, 0)
 	if err != nil {
 		t.Fatalf("create snapshot: %v", err)
 	}

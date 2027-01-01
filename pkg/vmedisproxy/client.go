@@ -153,6 +153,57 @@ func (c *Client) FindJournalEntries(ctx context.Context, email, date, query stri
 	return res.Entries, nil
 }
 
+// LedgerEntry is a journal entry's side on one account.
+type LedgerEntry struct {
+	VoucherNo   string          `json:"voucherNo"`
+	Time        time.Time       `json:"time"`
+	Description string          `json:"description"`
+	Username    string          `json:"username"`
+	Debit       decimal.Decimal `json:"debit"`
+	Credit      decimal.Decimal `json:"credit"`
+}
+
+// maxLedgerDays is the longest period the proxy lists ledger entries of.
+const maxLedgerDays = 366
+
+// ListLedgerEntries lists the active journal entries of the account from the
+// date from to until (YYYY-MM-DD), inclusive, oldest first. email is the
+// X-Email the proxy authorises (as admin).
+func (c *Client) ListLedgerEntries(ctx context.Context, email, accountCode, from, until string) ([]LedgerEntry, error) {
+	start, err := time.Parse(time.DateOnly, from)
+	if err != nil {
+		return nil, fmt.Errorf("list ledger entries: %w", err)
+	}
+	last, err := time.Parse(time.DateOnly, until)
+	if err != nil {
+		return nil, fmt.Errorf("list ledger entries: %w", err)
+	}
+
+	var entries []LedgerEntry
+	for !start.After(last) {
+		end := start.AddDate(0, 0, maxLedgerDays-1)
+		if end.After(last) {
+			end = last
+		}
+
+		var res struct {
+			Entries []LedgerEntry `json:"entries"`
+		}
+		if err := c.do(ctx, http.MethodGet, "/v1/vmedis/ledger-entries", url.Values{
+			"accountCode": {accountCode},
+			"from":        {start.Format(time.DateOnly)},
+			"until":       {end.Format(time.DateOnly)},
+		}, map[string]string{"X-Email": email}, nil, &res); err != nil {
+			return nil, fmt.Errorf("list ledger entries: %w", err)
+		}
+		entries = append(entries, res.Entries...)
+
+		start = end.AddDate(0, 0, 1)
+	}
+
+	return entries, nil
+}
+
 // SaleLine is one line of a Vmedis sale, as dumped by the proxy. Discount is
 // in rupiah. Salesman is the salesman's full name (empty when none) and
 // Cashier the cashier's username.

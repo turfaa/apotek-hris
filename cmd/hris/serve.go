@@ -40,7 +40,7 @@ var serveCmd = &cobra.Command{
 		}
 
 		proxy := vmedisproxy.New(cfg.VmedisProxy)
-		srv := server.New(cfg.Server, cfg.Pharmacy, cfg.Journal, proxy, cfg.BankTransfer, server.EDSalesConfig{Rate: edSalesRate, SaleLines: proxy}, db)
+		srv := server.New(cfg.Server, cfg.Pharmacy, cfg.Journal, proxy, cfg.BankTransfer, server.EDSalesConfig{Rate: edSalesRate, SaleLines: proxy}, cfg.EmployeeDebt, db)
 
 		// Handle graceful shutdown
 		done := make(chan os.Signal, 1)
